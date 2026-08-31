@@ -1,0 +1,44 @@
+# Test strategy
+
+TDD repo: the failing test comes before the implementation, per issue. Three
+layers, each with one job. No smoke-test sprawl; every test earns its place.
+
+## Layers
+
+| Layer | Lives in | Runs | Asserts |
+|---|---|---|---|
+| Unit/integration (pytest) | `backend/tests/` | `cd backend && uv run pytest` | One module's contract: state machine transitions, matching math, scoping layer, classifiers' plumbing |
+| System e2e (Playwright) | `e2e/tests/` | `cd e2e && pnpm test` (stack up first) | Whole flows through the real UI + API + Postgres; layered client → server → product assertions |
+| AI evals | `backend/evals/` (arrives with the eval issue) | CI + on prompt/model change | Classification accuracy, draft grounding hard-fail, injection resistance — gates in planning pack §14 |
+
+Frontend has no separate unit-test suite for now: strict `tsc` + build + e2e
+cover it. Add component tests only when a component's logic outgrows e2e reach.
+
+## External services: real sandboxes, guarded
+
+Team decision: e2e runs against **real sandbox accounts** — no fake connector
+implementations.
+
+- **QuickBooks**: one shared sandbox company on the team's Intuit developer app.
+  `QBO_ENVIRONMENT` must be `sandbox`; `e2e/helpers/env.ts` `requireSandbox()`
+  refuses anything else. Realm id via `E2E_QBO_SANDBOX_REALM_ID`.
+- **Gmail**: one dedicated test Google account plays the tenant mailbox
+  (`E2E_GMAIL_TEST_ADDRESS`). Never a personal or customer mailbox — the guard
+  rejects addresses that don't look like a test account.
+- Credentials: locally from `.env` (copy `.env.example`); in CI from GitHub
+  Actions secrets. Specs that need externals call `requireSandbox()` and fail
+  loudly when creds are missing — they never silently pass.
+- Sandbox data is shared and mutable: specs create **their own** uniquely-named
+  records (`e2e-<timestamp>` prefixes) and assert on those, never on ambient data.
+
+## Auth in e2e
+
+One spec proves the real login flow. Every other spec uses
+`e2e/helpers/session.ts` (`authedContext`) — a real login executed once, storage
+state reused. No token/cookie bypass, ever.
+
+## Rules
+
+- A red test is triaged (real bug / stale test / env), never assertion-loosened.
+- New feature PR = new or extended spec. The suite compounds.
+- `e2e/test-results/`, `playwright-report/`, `evidence/` are output, never committed.

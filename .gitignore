@@ -1,0 +1,14 @@
+.env
+node_modules/
+.next/
+dist/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+e2e/test-results/
+e2e/playwright-report/
+e2e/.auth/
+.DS_Store
+evidence/

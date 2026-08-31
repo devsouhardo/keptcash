@@ -1,0 +1,23 @@
+# Local infra only (app processes run via scripts/dev-local.sh).
+# pgvector/pgvector is multi-arch (amd64 + arm64) — works on Apple silicon natively.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: cashrecovery
+    # Host port 5433 to avoid colliding with a locally installed Postgres (common on macs).
+    ports:
+      - "5433:5432"
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+      - ./docs/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d cashrecovery"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  dbdata:

@@ -3,6 +3,21 @@
 Everything a developer needs in hand before writing code. Gathering the
 external credentials is the long pole; start these on day one.
 
+## Toolchain (mac + linux)
+
+| Tool | mac | linux |
+|---|---|---|
+| docker | Docker Desktop or OrbStack | `pacman -S docker` / `apt install docker.io` |
+| tmux | `brew install tmux` | package manager |
+| uv | `brew install uv` | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
+| pnpm | `brew install pnpm` | `corepack enable pnpm` |
+
+Then: `scripts/dev-local.sh install` (installs backend, frontend, e2e deps and
+the Playwright chromium build — native on Apple silicon), `cp .env.example .env`,
+fill credentials, `scripts/dev-local.sh up`. Postgres runs in Docker on host
+port **5433** (avoids clashing with a locally installed Postgres) and applies
+`docs/schema.sql` automatically on first start; `db-reset` re-applies it.
+
 ## Accounts and credentials
 
 | What | Where | Notes |

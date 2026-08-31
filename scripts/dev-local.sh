@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+#
+# dev-local.sh — bring the AI Cash Recovery local stack up in one command.
+# Works on macOS (bash 3.2) and Linux.
+#
+# Usage:
+#   scripts/dev-local.sh install       # first-run: install all deps (backend, frontend, e2e)
+#   scripts/dev-local.sh up            # start Postgres + api + web (idempotent)
+#   scripts/dev-local.sh down          # stop the dev servers (leaves Postgres running)
+#   scripts/dev-local.sh down --all    # also stop Postgres
+#   scripts/dev-local.sh status        # window list + port check
+#   scripts/dev-local.sh logs <name>   # tail a window (api | web)
+#   scripts/dev-local.sh restart <name>
+#   scripts/dev-local.sh attach        # attach to the tmux session
+#   scripts/dev-local.sh db-reset      # DESTROYS local db volume, re-applies docs/schema.sql
+#
+# Services: db (Postgres+pgvector, :5433) -> api (FastAPI, :8000) -> web (Next.js, :3000)
+#
+set -euo pipefail
+
+SESSION="cashrecovery-dev"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+DB_PORT=5433
+API_PORT=8000
+WEB_PORT=3000
+
+SERVERS=(
+  "api|cd backend && DATABASE_URL=\${DATABASE_URL:-postgresql://app:app@localhost:5433/cashrecovery} uv run uvicorn app.main:app --reload --port 8000"
+  "web|cd frontend && pnpm dev"
+)
+
+INFRA_PORTS=(
+  "postgres:5433"
+  "api:8000"
+  "web:3000"
+)
+
+c_reset=$'\033[0m'; c_dim=$'\033[2m'; c_grn=$'\033[32m'; c_ylw=$'\033[33m'; c_red=$'\033[31m'; c_cyn=$'\033[36m'
+say()  { printf "%s\n" "$*"; }
+info() { printf "${c_cyn}> %s${c_reset}\n" "$*"; }
+ok()   { printf "${c_grn}+ %s${c_reset}\n" "$*"; }
+warn() { printf "${c_ylw}! %s${c_reset}\n" "$*"; }
+die()  { printf "${c_red}x %s${c_reset}\n" "$*" >&2; exit 1; }
+port_up() { lsof -ti :"$1" -sTCP:LISTEN >/dev/null 2>&1; }
+
+preflight() {
+  command -v tmux   >/dev/null 2>&1 || die "tmux not found. Install: brew install tmux (mac) / pacman -S tmux, apt install tmux (linux)"
+  command -v docker >/dev/null 2>&1 || die "docker not found. Install Docker Desktop or OrbStack (mac) / docker (linux)"
+  docker info >/dev/null 2>&1        || die "Docker daemon not running. Start Docker Desktop / OrbStack."
+  command -v uv     >/dev/null 2>&1 || die "uv not found. Install: brew install uv  (or curl -LsSf https://astral.sh/uv/install.sh | sh)"
+  command -v pnpm   >/dev/null 2>&1 || die "pnpm not found. Install: brew install pnpm  (or corepack enable pnpm)"
+  [ -d "$ROOT/backend/.venv" ]           || die "Backend deps missing. Run: scripts/dev-local.sh install"
+  [ -d "$ROOT/frontend/node_modules" ]   || die "Frontend deps missing. Run: scripts/dev-local.sh install"
+}
+
+ensure_infra() {
+  if ! port_up "$DB_PORT"; then
+    info "starting Postgres (docker compose db)..."
+    ( cd "$ROOT" && docker compose up -d db >/dev/null )
+  fi
+  # wait until healthy so the api's first db ping succeeds
+  local i=0
+  until docker compose -f "$ROOT/docker-compose.yml" exec -T db pg_isready -U app -d cashrecovery >/dev/null 2>&1; do
+    i=$((i+1)); [ "$i" -gt 60 ] && die "Postgres did not become healthy in 60s. Check: docker compose logs db"
+    sleep 1
+  done
+  ok "Postgres up on :$DB_PORT"
+}
+
+start_window() {  # idempotent: skip if the window already exists
+  local name="$1" cmd="$2"
+  if tmux list-windows -t "$SESSION" -F '#{window_name}' 2>/dev/null | grep -qx "$name"; then
+    warn "window '$name' already exists - leaving it alone"; return
+  fi
+  tmux new-window -t "$SESSION" -n "$name" -c "$ROOT"
+  tmux send-keys -t "$SESSION:$name" "$cmd" C-m
+}
+
+port_check() {
+  say "  Port status (${c_dim}. = still starting${c_reset}):"
+  for e in "${INFRA_PORTS[@]}"; do
+    nm="${e%%:*}"; pt="${e##*:}"
+    if port_up "$pt"; then printf "    ${c_grn}o${c_reset} %-10s :%s\n" "$nm" "$pt"
+    else                   printf "    ${c_dim}.${c_reset} %-10s :%s\n" "$nm" "$pt"; fi
+  done
+}
+
+cmd_install() {
+  command -v uv >/dev/null 2>&1 || die "uv not found (brew install uv)"
+  command -v pnpm >/dev/null 2>&1 || die "pnpm not found (brew install pnpm)"
+  info "backend: uv sync";        ( cd "$ROOT/backend"  && uv sync )
+  info "frontend: pnpm install";  ( cd "$ROOT/frontend" && pnpm install )
+  info "e2e: pnpm install + playwright chromium"
+  ( cd "$ROOT/e2e" && pnpm install && pnpm exec playwright install chromium )
+  ok "all deps installed"
+}
+
+cmd_up() {
+  preflight
+  ensure_infra
+  tmux has-session -t "$SESSION" 2>/dev/null || tmux new-session -d -s "$SESSION" -n _bootstrap -c "$ROOT"
+  for s in "${SERVERS[@]}"; do start_window "${s%%|*}" "${s#*|}"; done
+  tmux kill-window -t "$SESSION:_bootstrap" 2>/dev/null || true
+  echo; ok "Stack starting in tmux session '$SESSION'."; echo
+  port_check
+  echo
+  say "  web http://localhost:$WEB_PORT   api http://localhost:$API_PORT/healthz   db localhost:$DB_PORT"
+  say "${c_dim}  Logs:   scripts/dev-local.sh logs api|web${c_reset}"
+  say "${c_dim}  Attach: scripts/dev-local.sh attach   (Ctrl-b d to detach)${c_reset}"
+  say "${c_dim}  Stop:   scripts/dev-local.sh down${c_reset}"
+}
+
+cmd_status() {
+  if tmux has-session -t "$SESSION" 2>/dev/null; then
+    info "tmux '$SESSION' windows:"
+    tmux list-windows -t "$SESSION" -F '    #{window_index}: #{window_name}'
+  else warn "session '$SESSION' not running"; fi
+  echo; port_check
+}
+
+cmd_logs()    { tmux has-session -t "$SESSION" 2>/dev/null || die "session not running"; tmux capture-pane -p -S -400 -t "$SESSION:${1:?usage: logs <api|web>}"; }
+cmd_restart() { tmux has-session -t "$SESSION" 2>/dev/null || die "session not running"
+  local n="${1:?usage: restart <api|web>}"; tmux kill-window -t "$SESSION:$n" 2>/dev/null || true
+  for s in "${SERVERS[@]}"; do [ "${s%%|*}" = "$n" ] && start_window "$n" "${s#*|}" && { ok "restarted $n"; return; }; done
+  die "unknown window '$n'"; }
+cmd_attach()  { tmux has-session -t "$SESSION" 2>/dev/null || die "not running - start with: scripts/dev-local.sh up"; tmux attach -t "$SESSION"; }
+cmd_down() {
+  tmux kill-session -t "$SESSION" 2>/dev/null && ok "dev servers stopped" || warn "no session '$SESSION'"
+  if [ "${1:-}" = "--all" ]; then
+    ( cd "$ROOT" && docker compose down ) && ok "Postgres stopped"
+  fi
+}
+cmd_db_reset() {
+  warn "This DESTROYS the local db volume and re-applies docs/schema.sql."
+  printf "Type 'reset' to continue: "; read -r ans
+  [ "$ans" = "reset" ] || die "aborted"
+  ( cd "$ROOT" && docker compose down -v && docker compose up -d db )
+  ok "fresh db starting; schema.sql applies via initdb"
+}
+
+case "${1:-up}" in
+  install)  cmd_install ;;
+  up)       cmd_up ;;
+  down)     cmd_down "${2:-}" ;;
+  status)   cmd_status ;;
+  logs)     cmd_logs "${2:-}" ;;
+  restart)  cmd_restart "${2:-}" ;;
+  attach)   cmd_attach ;;
+  db-reset) cmd_db_reset ;;
+  -h|--help|help) awk 'NR==1{next} /^#/{sub(/^# ?/,"");print;next}{exit}' "${BASH_SOURCE[0]}" ;;
+  *) die "unknown command '$1' (try: install|up|down|status|logs|restart|attach|db-reset)" ;;
+esac

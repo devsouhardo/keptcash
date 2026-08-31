@@ -66,6 +66,7 @@
   <a href="#roadmap">15 Roadmap + team</a>
   <a href="#risks">16 Risks</a>
   <a href="#acceptance">17 Acceptance</a>
+  <a href="#deferred">18 Deferred spec</a>
 </div>
 
 <div class="panel">
@@ -201,6 +202,7 @@ Interactive system diagrams are linked in <a href="#diagrams">section 6</a>. For
   <li><b>How it stays fresh:</b> pgai's vectorizer watches the <code>Document</code> table; new or changed rows are re-chunked and re-embedded automatically. No pipeline code to write or babysit.</li>
   <li><b>How it stays honest:</b> every chunk row keeps a foreign key to its source record. A retrieved fact that cannot cite its source is discarded before it reaches a draft.</li>
   <li><b>Reranking:</b> one API call (Cohere or Voyage) over the top 50 hybrid hits, added only when retrieval quality demands it.</li>
+  <li><b>Pipeline hardening (from the PRD):</b> attachments are malware-scanned before storage and classified by type. v1 ingests text-extractable formats (PDF, DOCX, XLSX, CSV, email bodies); OCR for scanned documents is deferred until a pilot actually sends one.</li>
   <li><b>Concrete implementation:</b> the chunk table, HNSW + GIN indexes, the pgai vectorizer declaration and the exact hybrid SQL query are written out in <a href="schema.sql"><code>docs/schema.sql</code></a>.</li>
 </ul>
 
@@ -248,6 +250,20 @@ Interactive system diagrams are linked in <a href="#diagrams">section 6</a>. For
 <tr><td><b>AR manager / Controller</b></td><td>Configure policy, watch promises and disputes, approve sensitive actions</td><td>Nothing embarrassing reaches a customer; aging buckets shrinking</td></tr>
 <tr><td><b>CFO / Finance Director</b></td><td>Read the dashboard</td><td>$ recovered, DSO trend, defensible numbers for the board</td></tr>
 </table>
+
+<h3>First-run onboarding</h3>
+<p>The PRD's onboarding sequence, scoped to v1 connectors. Steps 1&ndash;6 are the week-1 "useful read-only" product; nothing contacts a customer until step 8.</p>
+<ol>
+  <li>Create the organization account (tenant + admin user, MFA).</li>
+  <li>Connect QuickBooks Online (OAuth).</li>
+  <li>Connect Gmail (OAuth, tenant AR mailbox).</li>
+  <li>Sync imports customers, invoices, payments and contacts; sync-health screen shows progress and gaps.</li>
+  <li>Engine analyzes the AR portfolio: aging buckets, blocker diagnoses, evidence.</li>
+  <li>Dashboard presents overdue balances and recovery opportunities.</li>
+  <li>Admin reviews the approval policy matrix (defaults from <a href="#policy">section 11</a>) and the collection cadence (<a href="#states">section 10</a>).</li>
+  <li>Admin activates collections; drafts start landing in the human-send queue.</li>
+  <li>Dashboard tracks actions, promises, payments and $ recovered.</li>
+</ol>
 
 <!-- ================= 4 SCOPE ================= -->
 <h2 id="scope"><span class="num">5</span>Scope: the trust ladder</h2>
@@ -307,6 +323,22 @@ Interactive system diagrams are linked in <a href="#diagrams">section 6</a>. For
 </ul>
 </div>
 </div>
+
+<h3>v1 screens and what each must show</h3>
+<p>Field-level spec carried from the PRD's functional requirements, trimmed to v1 scope. This is the frontend's build list; every claim a screen makes must link to its evidence.</p>
+<table>
+<tr><th>Screen</th><th>Must show</th></tr>
+<tr><td><b>Dashboard</b></td><td>Total AR, current vs overdue, aging buckets (0-30/31-60/61-90/90+), $ recovered, recovery rate, DSO, active cases, open promises, drafts awaiting send</td></tr>
+<tr><td><b>Invoices</b></td><td>Synced list filterable by state and aging bucket; per row: customer, amount, balance, days overdue, blocker, case state</td></tr>
+<tr><td><b>Invoice detail</b></td><td>Invoice fields, customer, days overdue, diagnosed blocker + confidence + evidence links, case state, and a chronological timeline: created &rarr; communications &rarr; disputes &rarr; promises &rarr; payment</td></tr>
+<tr><td><b>Customer detail</b></td><td>Total outstanding, overdue amount, historical payments, average delay, previous disputes, promises kept/broken, communication history, open invoices</td></tr>
+<tr><td><b>Case queue</b></td><td>Priority-ordered cases: state, amount, days overdue, blocker, next action; the AR staffer's single working surface</td></tr>
+<tr><td><b>Approval queue</b></td><td>Drafts awaiting human send: draft body (editable), grounded fields highlighted, evidence links, reject-with-reason</td></tr>
+<tr><td><b>Communications</b></td><td>Email threads per case: direction, delivery/bounce status, classification + confidence, attachments</td></tr>
+<tr><td><b>Payments</b></td><td>Unmatched payments with manual match; matched history</td></tr>
+<tr><td><b>Integrations</b></td><td>QBO + Gmail connection status, last sync, sync-health (what synced, failed, is stale)</td></tr>
+<tr><td><b>Audit log</b></td><td>Filterable by entity; actor, action, before/after, agent run link</td></tr>
+</table>
 
 <!-- ================= 5 DIAGRAMS ================= -->
 <h2 id="diagrams"><span class="num">6</span>System design in five views</h2>
@@ -646,6 +678,46 @@ POST /integrations/gmail/connect
 </table>
 <p>Transitions are validated in one place (a <code>transition(case, event)</code> function) and by a DB constraint. The LLM never calls it; classified events do.</p>
 
+<h3>Reply classification labels</h3>
+<p>The PRD's taxonomy, verbatim; these are the classified events that drive the machine. The classifier returns one label + confidence; below the confidence threshold the case routes to <code>HUMAN_REVIEW</code> instead of transitioning.</p>
+<table>
+<tr><th>Label</th><th>Case effect</th></tr>
+<tr><td><code>PAYMENT_CONFIRMED</code></td><td>Watch for the payment in QBO; match closes the case</td></tr>
+<tr><td><code>PAYMENT_SCHEDULED</code></td><td>Record as promise with the stated date &rarr; <code>PROMISE_TO_PAY</code></td></tr>
+<tr><td><code>REQUEST_FOR_DOCUMENT</code></td><td>Draft a reply with the document attached &rarr; approval queue</td></tr>
+<tr><td><code>DISPUTE</code></td><td>&rarr; <code>DISPUTED</code>, dispute record opened, human owns it</td></tr>
+<tr><td><code>WRONG_CONTACT</code></td><td>Find alternate contact from synced records; none &rarr; <code>HUMAN_REVIEW</code></td></tr>
+<tr><td><code>NEEDS_APPROVAL</code></td><td>Customer's internal approval pending; schedule a dated follow-up</td></tr>
+<tr><td><code>REFUSAL_TO_PAY</code></td><td>&rarr; <code>HUMAN_REVIEW</code>, always</td></tr>
+<tr><td><code>PAYMENT_PROBLEM</code></td><td>Cash-flow issue; payment-plan offers are High risk &rarr; human approval</td></tr>
+<tr><td><code>GENERAL_QUERY</code></td><td>Draft an answer grounded in records &rarr; approval queue</td></tr>
+<tr><td><code>OUT_OF_OFFICE</code></td><td>No transition; reschedule next touch past the return date</td></tr>
+<tr><td><code>UNKNOWN</code></td><td>&rarr; <code>HUMAN_REVIEW</code>; ambiguous replies are never acted on automatically</td></tr>
+</table>
+
+<h3>Collection cadence</h3>
+<p>Tenant-configurable escalation sequence; the PRD's default, reduced to email (SMS and AI-call steps return with L3+). Timers live in the case scheduler; every step still passes the human-send gate in v1.</p>
+<table>
+<tr><th>Day</th><th>Step</th></tr>
+<tr><td>0 (overdue detected)</td><td>Diagnose, then first targeted email &mdash; friendly, addresses the blocker</td></tr>
+<tr><td>7</td><td>Follow-up referencing the first email</td></tr>
+<tr><td>14</td><td>Firmer follow-up, copy of invoice attached</td></tr>
+<tr><td>21</td><td>Escalation email to a senior contact where one exists</td></tr>
+<tr><td>30</td><td>Case flagged for AR manager attention</td></tr>
+<tr><td>45</td><td>&rarr; <code>HUMAN_REVIEW</code>; AI ownership ends</td></tr>
+</table>
+<p class="dim">A classified reply, promise or dispute suspends the cadence; it resumes only if the case falls back to <code>CONTACTED</code>.</p>
+
+<h3>Dispute path (human-owned in v1)</h3>
+<p>The investigation subsystem is cut from v1, but the queue a human works still follows the PRD's shape. The system prepares steps 1&ndash;3; a person does 4&ndash;5.</p>
+<ol>
+  <li>Identify the disputed invoice and the specific claim from the reply.</li>
+  <li>Retrieve what exists: PO, contract, prior correspondence (via the RAG layer, evidence-linked).</li>
+  <li>Present a side-by-side: claimed vs invoiced quantities, prices, terms.</li>
+  <li>Human judges validity and records the resolution + outcome amount on the dispute record.</li>
+  <li>Resolution resumes the case (<code>CONTACTED</code>) or closes it; credit notes are always human-only.</li>
+</ol>
+
 <!-- ================= 10 POLICY ================= -->
 <h2 id="policy"><span class="num">11</span>Approval policy matrix</h2>
 
@@ -755,6 +827,50 @@ POST /integrations/gmail/connect
 <div class="panel">
 <p style="margin:0"><b>Definition of done, per feature:</b> works on real data, retrieves real context, produces a defensible result with evidence, checks the policy gate, executes only permitted actions, verifies external results, logs everything, fails safely to human review, and has tests. An LLM producing a correct answer in isolation counts for nothing.</p>
 </div>
+
+<!-- ================= 18 DEFERRED SPEC ================= -->
+<h2 id="deferred"><span class="num">18</span>Appendix: deferred spec, carried from the PRD</h2>
+
+<p>Everything below is <b>not built in v1</b> but is specified in the source PRD. It lives here so phase 2 can start from a written spec instead of reopening the docx.</p>
+
+<h3>ML payment prediction</h3>
+<p>Handled by traditional ML per the engineering principles. Candidate models: XGBoost, LightGBM or logistic regression. Targets: probability of payment within 7/30 days, of dispute, of broken promise, of default. Features: invoice amount and age, days overdue, payment history, average historical delay, invoice size vs customer average, prior disputes, response rate, industry, payment terms, seasonality, broken-promise count, customer tenure. <span class="dim">Blocked on outcome data; v1 heuristics generate the training labels.</span></p>
+
+<h3>Model routing</h3>
+<table>
+<tr><th>Task</th><th>Preferred model class</th></tr>
+<tr><td>Simple classification</td><td>Low-cost / low-latency model</td></tr>
+<tr><td>Structured extraction</td><td>Small or specialized extraction model</td></tr>
+<tr><td>Routine summarization</td><td>Lower-cost LLM</td></tr>
+<tr><td>Contract interpretation, complex dispute analysis</td><td>High-quality reasoning model</td></tr>
+<tr><td>Numerical payment prediction</td><td>Traditional ML</td></tr>
+</table>
+<p class="dim">v1 already routes two ways through the provider abstraction (<code>LLM_MODEL_DIAGNOSIS</code> / <code>LLM_MODEL_CLASSIFY</code>); this table is the full map it grows into.</p>
+
+<h3>Agent tool surface</h3>
+<p>The PRD's full typed-tool list. v1 implements the subset its features need; the agent never gets raw SQL either way.</p>
+<pre>
+get_invoice()             get_customer()            get_payment_history()
+get_contract()            get_purchase_order()      get_previous_communications()
+search_documents()        send_email()              send_sms()            initiate_call()
+create_collection_case()  update_collection_case()  record_promise_to_pay()
+get_payment_status()      create_dispute()          escalate_case()
+</pre>
+
+<h3>Connector interface</h3>
+<p>Every future connector (NetSuite, Xero, Outlook, SMS, voice) implements the same abstraction the QBO and Gmail connectors establish: <code>authenticate()</code>, <code>fetch_data()</code>, <code>push_data()</code>, <code>subscribe_events()</code>, <code>refresh_token()</code>, <code>health_check()</code> &mdash; with retries, idempotency, rate-limit handling and token refresh in the shared layer, not per connector.</p>
+
+<h3>Entities deferred from the data model</h3>
+<table>
+<tr><th>PRD entity</th><th>Status in v1</th></tr>
+<tr><td><code>Role</code></td><td>Enum on <code>users</code>; becomes a table if custom roles ship</td></tr>
+<tr><td><code>Contract</code>, <code>PurchaseOrder</code></td><td>Rows in <code>documents</code> with a classified type; promoted to tables when contract intelligence ships</td></tr>
+<tr><td><code>CreditNote</code></td><td>With credit-note workflow (human-only per policy)</td></tr>
+<tr><td><code>RiskScore</code></td><td>With ML prediction; v1 stores heuristic risk on the case</td></tr>
+<tr><td><code>CollectionAction</code>, <code>AgentAction</code></td><td>Covered by <code>agent_runs</code> + <code>audit_log</code></td></tr>
+<tr><td><code>Approval</code></td><td>Approve/reject is recorded on the communication + audit log; a queue table arrives with L3 multi-step approvals</td></tr>
+<tr><td><code>Notification</code></td><td>With in-app notifications; v1 uses transactional email</td></tr>
+</table>
 
 </main>
 </body>
