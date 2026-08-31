@@ -25,9 +25,11 @@ implementations.
 - **Gmail**: one dedicated test Google account plays the tenant mailbox
   (`E2E_GMAIL_TEST_ADDRESS`). Never a personal or customer mailbox — the guard
   rejects addresses that don't look like a test account.
-- Credentials: locally from `.env` (copy `.env.example`); in CI from GitHub
-  Actions secrets. Specs that need externals call `requireSandbox()` and fail
-  loudly when creds are missing — they never silently pass.
+- Credentials: from **Doppler** (project `keptcash`; `scripts/checks.sh` and
+  `doppler run -- pnpm test` inject them — see `docs/SETUP.md`), with a local
+  `.env` as the no-doppler fallback; in CI from GitHub Actions secrets. Specs
+  that need externals call `requireSandbox()` and fail loudly when creds are
+  missing — they never silently pass.
 - Sandbox data is shared and mutable: specs create **their own** uniquely-named
   records (`e2e-<timestamp>` prefixes) and assert on those, never on ambient data.
 

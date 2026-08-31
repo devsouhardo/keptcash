@@ -7,12 +7,14 @@ AI accounts-receivable employee: diagnoses why each overdue invoice is unpaid, d
 ## Quick start (mac + linux)
 
 ```
-scripts/dev-local.sh install   # first run: backend, frontend, e2e deps
-scripts/dev-local.sh up        # Postgres :5433, api :8000, web :3000
-cd e2e && pnpm test            # e2e suite against the running stack
+scripts/dev-local.sh doctor            # new machine: tool checks with fix hints
+doppler login && doppler setup --no-interactive   # secrets (project keptcash)
+scripts/dev-local.sh install           # first run: backend, frontend, e2e deps
+scripts/dev-local.sh up                # Postgres :5433, api :8000, web :3000
+scripts/checks.sh                      # the quality gate incl. e2e
 ```
 
-Prerequisites: docker (Docker Desktop / OrbStack on mac), tmux, uv, pnpm. All installable via `brew`.
+Prerequisites: docker (Docker Desktop / OrbStack on mac), tmux, uv, pnpm, doppler. All installable via `brew`.
 
 ## Docs (read before coding)
 

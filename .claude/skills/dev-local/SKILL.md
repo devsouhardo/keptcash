@@ -13,7 +13,7 @@ One command runs everything: `scripts/dev-local.sh up`. Mac + Linux.
 | api | `uv run uvicorn app.main:app --reload` in `backend/` | 8000 |
 | web | `pnpm dev` in `frontend/` | 3000 |
 
-Prerequisites: docker (Desktop/OrbStack on mac), tmux, uv, pnpm. New machine: `scripts/dev-local.sh doctor` (checks tools/versions/arch with fix hints), then `scripts/dev-local.sh install`.
+Prerequisites: docker (Desktop/OrbStack on mac), tmux, uv, pnpm, doppler (secrets: `doppler login && doppler setup --no-interactive`, project `keptcash`; servers auto-run through `doppler run`, `.env` is the fallback). New machine: `scripts/dev-local.sh doctor` (checks tools/versions/arch with fix hints), then `scripts/dev-local.sh install`.
 
 Subcommands: `doctor`, `install`, `up`, `down [--all]`, `status`, `logs <api|web>`, `restart <api|web>`, `attach`, `db-reset` (destructive, prompts).
 
