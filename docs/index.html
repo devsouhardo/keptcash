@@ -583,6 +583,33 @@ Interactive system diagrams are linked in <a href="#diagrams">section 6</a>. For
   <li><b>Blast radius note:</b> pilot tenants share the one VPS. That is acceptable at L1-L2 (human-send) and revisited before any autonomy level ships.</li>
 </ul>
 
+<h3>7.2 Tooling, services, subscriptions — what is used where</h3>
+
+<p>Every tool, account, and paid service the project touches, by layer. Free unless a cost is named. Credentials and setup steps: <a href="SETUP.md"><code>docs/SETUP.md</code></a>.</p>
+
+<table>
+<tr><th>Layer</th><th>Tool / service</th><th>Used for</th><th>Cost / account</th></tr>
+<tr><td rowspan="5">Runtime APIs</td><td>Anthropic API</td><td>LLM: diagnosis, classification, drafting (model per task via the provider abstraction)</td><td class="warn">Paid per token; one team API key</td></tr>
+<tr><td>OpenAI API</td><td>Embeddings only (<code>text-embedding-3-small</code> via the pgai vectorizer)</td><td class="warn">Paid per token; small volumes</td></tr>
+<tr><td>Intuit Developer (QBO)</td><td>Accounting sync; sandbox company for dev + e2e</td><td>Free; production keys need Intuit app review — start early</td></tr>
+<tr><td>Google Cloud (Gmail API)</td><td>Tenant mailbox send/read; dedicated test Google account for dev + e2e</td><td>Free tier; production OAuth consent needs Google verification</td></tr>
+<tr><td>Cohere or Voyage</td><td>Rerank over hybrid retrieval hits</td><td class="dim">Later — only if retrieval quality demands</td></tr>
+<tr><td rowspan="4">Hosting (§7.1)</td><td>Dokploy VPS (Hetzner)</td><td>Everything we run: web, api, worker, Postgres, vectorizer</td><td class="warn">~€10-40/mo depending on box</td></tr>
+<tr><td>Cloudflare</td><td>DNS, TLS, WAF; R2 for attachments + nightly db backups</td><td>Free plan; R2 pay-per-GB (zero egress fees)</td></tr>
+<tr><td>Sentry</td><td>Error tracking</td><td>Free tier covers the pilot</td></tr>
+<tr><td>Resend (or SMTP)</td><td>App transactional mail (password reset, approval notifications) — never collection emails</td><td>Free tier covers the pilot</td></tr>
+<tr><td rowspan="6">Dev machine</td><td>uv + Python 3.12+</td><td>Backend deps, venvs, running the api/worker/tests</td><td>Free, open source</td></tr>
+<tr><td>pnpm + Node 20+</td><td>Frontend + e2e deps and builds</td><td>Free, open source</td></tr>
+<tr><td>Docker (Desktop / OrbStack on mac)</td><td>Local Postgres+pgvector (port 5433)</td><td>Docker Desktop free for small business; OrbStack paid for commercial use — either works</td></tr>
+<tr><td>tmux</td><td><code>scripts/dev-local.sh</code> runs each dev server in a window</td><td>Free</td></tr>
+<tr><td>Playwright (chromium)</td><td>The e2e suite and verification driving; native on Apple silicon</td><td>Free</td></tr>
+<tr><td>gh CLI</td><td>Issues, PRs, CI from the terminal</td><td>Free</td></tr>
+<tr><td rowspan="2">CI / repo</td><td>GitHub Actions</td><td>Linux CI (lint, tests, build, e2e) + weekly mac job on Apple-silicon runners</td><td class="warn">Private-repo minutes are billed (mac at 10×) — needs working billing or a public repo</td></tr>
+<tr><td>GitHub plan</td><td>Repo, issues/milestones/relationships, Actions, branch protection</td><td class="warn">Free personal plan blocks branch protection on private repos: go public, or upgrade, to enforce green-CI merges</td></tr>
+<tr><td rowspan="2">Shared test accounts</td><td>QBO sandbox company</td><td>One shared sandbox on the team Intuit app; e2e creates its own uniquely-named records</td><td>Free</td></tr>
+<tr><td>Gmail test account</td><td>The designated test mailbox — the ONLY address automated e2e may email</td><td>Free</td></tr>
+</table>
+
 <!-- ================= 7 DATA ================= -->
 <h2 id="data"><span class="num">8</span>Data model</h2>
 
