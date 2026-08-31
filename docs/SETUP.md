@@ -47,3 +47,7 @@ local-only and git-ignored.
    contract PDF, scoped to the right tenant.
 
 When all four pass, week 1 of the roadmap starts for real.
+
+## Where things run
+
+Deployment topology (VPS, Cloudflare, SaaS APIs) is in the planning pack, section 7.1: one Dokploy VPS runs frontend + api + worker + Postgres(pgvector/pgai); Cloudflare provides DNS/TLS/WAF + R2 for attachments and nightly DB backups; QBO/Gmail/Anthropic/OpenAI are called as APIs.
