@@ -1,0 +1,288 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "One Collection Case, End to End",
+    "quality_profile": "showcase",
+    "viewBox": [
+      900,
+      880
+    ],
+    "views": [
+      {
+        "id": "sync-diagnose",
+        "label": "Sync and diagnose",
+        "focus": [
+          "engine",
+          "qbo",
+          "pg",
+          "llm"
+        ],
+        "note": "Overdue invoice lands, the engine builds a diagnosis with evidence."
+      },
+      {
+        "id": "approve-send",
+        "label": "Approve and send",
+        "focus": [
+          "engine",
+          "ar",
+          "gmail"
+        ],
+        "note": "The human gate: nothing reaches a customer unapproved."
+      },
+      {
+        "id": "reply-cash",
+        "label": "Reply to cash",
+        "focus": [
+          "gmail",
+          "engine",
+          "llm",
+          "pg",
+          "qbo"
+        ],
+        "note": "Classification, promise tracking, and the payment that closes the case."
+      }
+    ]
+  },
+  "participants": [
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "Engine",
+      "sublabel": "worker + scheduler"
+    },
+    {
+      "id": "qbo",
+      "type": "external",
+      "label": "QuickBooks",
+      "sublabel": "accounting API"
+    },
+    {
+      "id": "pg",
+      "type": "database",
+      "label": "Postgres",
+      "sublabel": "tenant rows"
+    },
+    {
+      "id": "llm",
+      "type": "external",
+      "label": "LLM",
+      "sublabel": "via abstraction"
+    },
+    {
+      "id": "ar",
+      "type": "frontend",
+      "label": "AR User",
+      "sublabel": "approval UI"
+    },
+    {
+      "id": "gmail",
+      "type": "external",
+      "label": "Gmail",
+      "sublabel": "tenant OAuth"
+    }
+  ],
+  "segments": [
+    {
+      "from": 160,
+      "to": 400,
+      "label": "Sync + diagnose"
+    },
+    {
+      "from": 410,
+      "to": 560,
+      "label": "Approve + send"
+    },
+    {
+      "from": 570,
+      "to": 800,
+      "label": "Reply + cash"
+    }
+  ],
+  "messages": [
+    {
+      "id": "pull",
+      "from": "engine",
+      "to": "qbo",
+      "y": 190,
+      "label": "pull invoices + payments",
+      "variant": "emphasis"
+    },
+    {
+      "id": "overdue",
+      "from": "qbo",
+      "to": "engine",
+      "y": 228,
+      "label": "INV-48291 overdue 42d",
+      "variant": "return"
+    },
+    {
+      "id": "opencase",
+      "from": "engine",
+      "to": "pg",
+      "y": 266,
+      "label": "open case, state NEW",
+      "variant": "default"
+    },
+    {
+      "id": "diagnose",
+      "from": "engine",
+      "to": "llm",
+      "y": 306,
+      "label": "diagnose blocker + draft email",
+      "variant": "emphasis"
+    },
+    {
+      "id": "blocker",
+      "from": "llm",
+      "to": "engine",
+      "y": 344,
+      "label": "missing PO ref + draft",
+      "variant": "return"
+    },
+    {
+      "id": "store",
+      "from": "engine",
+      "to": "pg",
+      "y": 382,
+      "label": "store evidence + draft",
+      "variant": "default"
+    },
+    {
+      "id": "askapproval",
+      "from": "engine",
+      "to": "ar",
+      "y": 436,
+      "label": "approval requested",
+      "variant": "security"
+    },
+    {
+      "id": "approved",
+      "from": "ar",
+      "to": "engine",
+      "y": 476,
+      "label": "approve, draft edited",
+      "variant": "return"
+    },
+    {
+      "id": "send",
+      "from": "engine",
+      "to": "gmail",
+      "y": 516,
+      "label": "send from tenant mailbox",
+      "variant": "emphasis"
+    },
+    {
+      "id": "reply",
+      "from": "gmail",
+      "to": "engine",
+      "y": 596,
+      "label": "customer reply",
+      "variant": "dashed"
+    },
+    {
+      "id": "classify",
+      "from": "engine",
+      "to": "llm",
+      "y": 634,
+      "label": "classify reply",
+      "variant": "default"
+    },
+    {
+      "id": "promise",
+      "from": "llm",
+      "to": "engine",
+      "y": 672,
+      "label": "PROMISE_TO_PAY, Jul 30",
+      "variant": "return"
+    },
+    {
+      "id": "record",
+      "from": "engine",
+      "to": "pg",
+      "y": 710,
+      "label": "record promise, watch date",
+      "variant": "default"
+    },
+    {
+      "id": "payment",
+      "from": "qbo",
+      "to": "engine",
+      "y": 748,
+      "label": "payment received",
+      "variant": "dashed"
+    },
+    {
+      "id": "close",
+      "from": "engine",
+      "to": "pg",
+      "y": 786,
+      "label": "match, close, +$74,500",
+      "variant": "emphasis"
+    }
+  ],
+  "activations": [
+    {
+      "participant": "engine",
+      "from": 185,
+      "to": 792,
+      "type": "backend"
+    },
+    {
+      "participant": "qbo",
+      "from": 185,
+      "to": 234,
+      "type": "external"
+    },
+    {
+      "participant": "llm",
+      "from": 300,
+      "to": 350,
+      "type": "external"
+    },
+    {
+      "participant": "ar",
+      "from": 430,
+      "to": 482,
+      "type": "frontend"
+    },
+    {
+      "participant": "gmail",
+      "from": 510,
+      "to": 602,
+      "type": "external"
+    },
+    {
+      "participant": "pg",
+      "from": 704,
+      "to": 792,
+      "type": "database"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Grounded Facts",
+      "items": [
+        "Invoice number, amount and dates come from QuickBooks rows",
+        "The LLM sees retrieved records and returns a draft plus a blocker"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "The Human Gate",
+      "items": [
+        "The engine cannot reach Gmail without an approval",
+        "Edits to the draft are recorded as training signal"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Cash Closes the Loop",
+      "items": [
+        "The reply becomes a tracked promise with a date",
+        "QuickBooks payment data, not the LLM, decides the case is paid"
+      ]
+    }
+  ]
+}

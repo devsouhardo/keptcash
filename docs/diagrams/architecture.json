@@ -1,0 +1,290 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "AI Cash Recovery: System Architecture",
+    "quality_profile": "showcase",
+    "views": [
+      {
+        "id": "user-path",
+        "label": "User path",
+        "focus": [
+          "aruser",
+          "web",
+          "api",
+          "db"
+        ],
+        "note": "AR team works the dashboard; every query is tenant-scoped."
+      },
+      {
+        "id": "agent-loop",
+        "label": "Agent loop",
+        "focus": [
+          "engine",
+          "policy",
+          "llm",
+          "db"
+        ],
+        "note": "The engine diagnoses and drafts; the policy gate decides what needs a human."
+      },
+      {
+        "id": "outside-world",
+        "label": "External systems",
+        "focus": [
+          "engine",
+          "qbo",
+          "gmail",
+          "customer"
+        ],
+        "note": "One accounting connector, one email connector, both OAuth."
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "aruser",
+      "type": "external",
+      "label": "AR Team",
+      "sublabel": "browser",
+      "pos": [
+        40,
+        140
+      ],
+      "size": [
+        120,
+        60
+      ]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Dashboard",
+      "sublabel": "Next.js",
+      "pos": [
+        310,
+        140
+      ],
+      "size": [
+        130,
+        60
+      ]
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "API",
+      "sublabel": "FastAPI",
+      "pos": [
+        580,
+        140
+      ],
+      "size": [
+        130,
+        60
+      ]
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "pgvector + audit",
+      "pos": [
+        850,
+        140
+      ],
+      "size": [
+        130,
+        60
+      ],
+      "tag": "tenant_id everywhere"
+    },
+    {
+      "id": "policy",
+      "type": "security",
+      "label": "Policy Gate",
+      "sublabel": "approval rules",
+      "pos": [
+        310,
+        300
+      ],
+      "size": [
+        130,
+        60
+      ],
+      "tag": "human-send v1"
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "Collections Engine",
+      "sublabel": "worker + scheduler",
+      "pos": [
+        580,
+        300
+      ],
+      "size": [
+        130,
+        60
+      ]
+    },
+    {
+      "id": "llm",
+      "type": "external",
+      "label": "LLM Provider",
+      "sublabel": "via abstraction",
+      "pos": [
+        850,
+        300
+      ],
+      "size": [
+        130,
+        60
+      ]
+    },
+    {
+      "id": "qbo",
+      "type": "external",
+      "label": "QuickBooks Online",
+      "sublabel": "invoices + payments",
+      "pos": [
+        310,
+        460
+      ],
+      "size": [
+        140,
+        60
+      ],
+      "tag": "OAuth"
+    },
+    {
+      "id": "gmail",
+      "type": "external",
+      "label": "Gmail",
+      "sublabel": "tenant mailbox",
+      "pos": [
+        580,
+        460
+      ],
+      "size": [
+        130,
+        60
+      ],
+      "tag": "OAuth"
+    },
+    {
+      "id": "customer",
+      "type": "external",
+      "label": "Customer",
+      "sublabel": "debtor contact",
+      "pos": [
+        850,
+        460
+      ],
+      "size": [
+        130,
+        60
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "security-group",
+      "label": "Tenant-scoped core",
+      "wraps": [
+        "web",
+        "api",
+        "db",
+        "policy",
+        "engine"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "user-to-web",
+      "from": "aruser",
+      "to": "web",
+      "label": "HTTPS",
+      "variant": "emphasis"
+    },
+    {
+      "id": "web-to-api",
+      "from": "web",
+      "to": "api",
+      "label": "REST + auth"
+    },
+    {
+      "id": "api-to-db",
+      "from": "api",
+      "to": "db",
+      "label": "SQL"
+    },
+    {
+      "id": "engine-to-db",
+      "from": "engine",
+      "to": "db",
+      "label": "cases + audit log",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "engine-to-policy",
+      "from": "engine",
+      "to": "policy",
+      "label": "action allowed?",
+      "variant": "security"
+    },
+    {
+      "id": "engine-to-llm",
+      "from": "engine",
+      "to": "llm",
+      "label": "draft + classify"
+    },
+    {
+      "id": "engine-to-qbo",
+      "from": "engine",
+      "to": "qbo",
+      "label": "sync records",
+      "variant": "dashed"
+    },
+    {
+      "id": "engine-to-gmail",
+      "from": "engine",
+      "to": "gmail",
+      "label": "approved send",
+      "labelDy": 30
+    },
+    {
+      "id": "gmail-to-customer",
+      "from": "gmail",
+      "to": "customer",
+      "label": "email thread"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Money In",
+      "items": [
+        "QuickBooks sync detects overdue invoices and incoming payments",
+        "Gmail sends from the tenant's own mailbox for deliverability"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Trust and Control",
+      "items": [
+        "Policy gate: v1 ships in human-send mode",
+        "LLM reached only through a provider abstraction, never the system of record"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "One Database",
+      "items": [
+        "Postgres holds records, embeddings (pgvector) and the append-only audit log",
+        "tenant_id on every row, scoping enforced centrally"
+      ]
+    }
+  ]
+}

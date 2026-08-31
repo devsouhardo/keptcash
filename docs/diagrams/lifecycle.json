@@ -1,0 +1,236 @@
+{
+  "schema_version": 1,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "Collection Case Lifecycle",
+    "quality_profile": "showcase",
+    "views": [
+      {
+        "id": "main-rail",
+        "label": "Main rail",
+        "focus": [
+          "new",
+          "diagnosing",
+          "contacted",
+          "promise",
+          "closed"
+        ],
+        "note": "The ordered phases every successful case moves through."
+      },
+      {
+        "id": "human-gates",
+        "label": "Human gates",
+        "focus": [
+          "diagnosing",
+          "approval",
+          "contacted"
+        ],
+        "note": "v1: no email leaves without a human clicking send."
+      },
+      {
+        "id": "exceptions",
+        "label": "Exceptions and exits",
+        "focus": [
+          "contacted",
+          "disputed",
+          "promise",
+          "broken",
+          "handed"
+        ],
+        "note": "Disputes recover; repeated broken promises end AI ownership."
+      }
+    ]
+  },
+  "lanes": [
+    {
+      "id": "main",
+      "label": "Case phases"
+    },
+    {
+      "id": "waiting",
+      "label": "Waiting states"
+    },
+    {
+      "id": "exceptions",
+      "label": "Recovery"
+    },
+    {
+      "id": "terminal",
+      "label": "Terminal exits"
+    }
+  ],
+  "states": [
+    {
+      "id": "new",
+      "type": "start",
+      "label": "New",
+      "sublabel": "overdue imported",
+      "lane": "main",
+      "col": 0,
+      "step": "01",
+      "tag": "entry"
+    },
+    {
+      "id": "diagnosing",
+      "type": "active",
+      "label": "Diagnosing",
+      "sublabel": "blocker + evidence",
+      "lane": "main",
+      "col": 1,
+      "step": "02",
+      "tag": "AI"
+    },
+    {
+      "id": "contacted",
+      "type": "active",
+      "label": "Contacted",
+      "sublabel": "email sent",
+      "lane": "main",
+      "col": 2,
+      "step": "03",
+      "tag": "sent"
+    },
+    {
+      "id": "promise",
+      "type": "waiting",
+      "label": "Promise to Pay",
+      "sublabel": "watching date",
+      "lane": "main",
+      "col": 3,
+      "step": "04",
+      "tag": "wait"
+    },
+    {
+      "id": "closed",
+      "type": "success",
+      "label": "Closed",
+      "sublabel": "payment matched",
+      "lane": "main",
+      "col": 4,
+      "step": "05",
+      "tag": "$ counted"
+    },
+    {
+      "id": "approval",
+      "type": "waiting",
+      "label": "Awaiting Approval",
+      "sublabel": "human send gate",
+      "lane": "waiting",
+      "col": 0,
+      "tag": "L2"
+    },
+    {
+      "id": "disputed",
+      "type": "failure",
+      "label": "Disputed",
+      "sublabel": "human resolves",
+      "lane": "exceptions",
+      "col": 1,
+      "tag": "recoverable"
+    },
+    {
+      "id": "broken",
+      "type": "failure",
+      "label": "Promise Broken",
+      "sublabel": "date passed unpaid",
+      "lane": "exceptions",
+      "col": 2,
+      "tag": "retry"
+    },
+    {
+      "id": "handed",
+      "type": "neutral",
+      "label": "Human Owned",
+      "sublabel": "AI emails stop",
+      "lane": "terminal",
+      "col": 2,
+      "tag": "terminal"
+    }
+  ],
+  "transitions": [
+    {
+      "id": "draft-ready",
+      "from": "diagnosing",
+      "to": "approval",
+      "label": "draft ready",
+      "variant": "security"
+    },
+    {
+      "id": "human-sends",
+      "from": "approval",
+      "to": "contacted",
+      "label": "sent",
+      "variant": "emphasis"
+    },
+    {
+      "id": "reply-dispute",
+      "from": "contacted",
+      "to": "disputed",
+      "label": "dispute",
+      "variant": "security",
+      "labelDy": -14,
+      "labelDx": -40
+    },
+    {
+      "id": "dispute-resolved",
+      "from": "disputed",
+      "to": "contacted",
+      "label": "resolved",
+      "variant": "emphasis",
+      "labelDy": 14,
+      "labelDx": 40
+    },
+    {
+      "id": "promise-broken",
+      "from": "promise",
+      "to": "broken",
+      "label": "date passed",
+      "variant": "security",
+      "labelDy": -14,
+      "labelDx": -45
+    },
+    {
+      "id": "retry-followup",
+      "from": "broken",
+      "to": "promise",
+      "label": "follow-up",
+      "variant": "emphasis",
+      "labelDy": 14,
+      "labelDx": 45
+    },
+    {
+      "id": "give-to-human",
+      "from": "broken",
+      "to": "handed",
+      "label": "N breaks",
+      "variant": "security",
+      "labelDy": 24
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "One Rail to Cash",
+      "items": [
+        "Five ordered phases from imported overdue to matched payment",
+        "State moves by code, never by LLM output"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Waits Are Not Exits",
+      "items": [
+        "Approval pauses the case without ending it",
+        "A promise is a watched date, not a resolution"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Honest Failure",
+      "items": [
+        "Disputes route to a human and can resume the rail",
+        "One broken promise retries; repeated breaks end AI ownership"
+      ]
+    }
+  ]
+}

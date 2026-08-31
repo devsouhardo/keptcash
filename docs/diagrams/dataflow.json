@@ -1,0 +1,272 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "AI Cash Recovery: Data Flow",
+    "quality_profile": "showcase",
+    "views": [
+      {
+        "id": "structured-path",
+        "label": "Structured path",
+        "focus": [
+          "qbo",
+          "sync",
+          "core",
+          "diagnosis",
+          "dash"
+        ],
+        "note": "Accounting records drive diagnosis and the dashboard."
+      },
+      {
+        "id": "document-path",
+        "label": "Document path",
+        "focus": [
+          "gmail",
+          "docs",
+          "vectors",
+          "drafting"
+        ],
+        "note": "Emails and attachments become tenant-scoped, citable evidence."
+      },
+      {
+        "id": "outbound",
+        "label": "Outbound + audit",
+        "focus": [
+          "drafting",
+          "outbox",
+          "audit"
+        ],
+        "note": "Drafts leave only after approval; every action is logged."
+      }
+    ],
+    "viewBox": [
+      1068,
+      760
+    ]
+  },
+  "stages": [
+    {
+      "label": "Sources"
+    },
+    {
+      "label": "Ingest"
+    },
+    {
+      "label": "Store"
+    },
+    {
+      "label": "Intelligence"
+    },
+    {
+      "label": "Consume"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "qbo",
+      "type": "external",
+      "label": "QuickBooks",
+      "sublabel": "invoices + payments",
+      "stage": 0,
+      "row": 0,
+      "tag": "OAuth"
+    },
+    {
+      "id": "gmail",
+      "type": "external",
+      "label": "Gmail",
+      "sublabel": "threads + files",
+      "stage": 0,
+      "row": 2,
+      "tag": "OAuth"
+    },
+    {
+      "id": "sync",
+      "type": "backend",
+      "label": "Sync Worker",
+      "sublabel": "normalize + upsert",
+      "stage": 1,
+      "row": 0,
+      "tag": "idempotent"
+    },
+    {
+      "id": "docs",
+      "type": "backend",
+      "label": "Doc Pipeline",
+      "sublabel": "pgai vectorizer",
+      "stage": 1,
+      "row": 2,
+      "tag": "auto-embed"
+    },
+    {
+      "id": "core",
+      "type": "database",
+      "label": "Core Records",
+      "sublabel": "cases + invoices",
+      "stage": 2,
+      "row": 0,
+      "tag": "tenant_id"
+    },
+    {
+      "id": "vectors",
+      "type": "database",
+      "label": "pgvector",
+      "sublabel": "chunks + embeddings",
+      "stage": 2,
+      "row": 2,
+      "tag": "tenant-scoped"
+    },
+    {
+      "id": "audit",
+      "type": "database",
+      "label": "Audit Log",
+      "sublabel": "append-only",
+      "stage": 2,
+      "row": 4,
+      "tag": "immutable"
+    },
+    {
+      "id": "diagnosis",
+      "type": "backend",
+      "label": "Blocker Diagnosis",
+      "sublabel": "SQL features + rules",
+      "stage": 3,
+      "row": 0
+    },
+    {
+      "id": "drafting",
+      "type": "backend",
+      "label": "Grounded Drafting",
+      "sublabel": "LLM + evidence",
+      "stage": 3,
+      "row": 2,
+      "tag": "no invented facts"
+    },
+    {
+      "id": "dash",
+      "type": "frontend",
+      "label": "Dashboard",
+      "sublabel": "recovered + aging",
+      "stage": 4,
+      "row": 0
+    },
+    {
+      "id": "outbox",
+      "type": "external",
+      "label": "Outbound Email",
+      "sublabel": "via tenant Gmail",
+      "stage": 4,
+      "row": 2,
+      "tag": "human approved"
+    }
+  ],
+  "flows": [
+    {
+      "id": "qbo-sync",
+      "from": "qbo",
+      "to": "sync",
+      "label": "accounting records",
+      "classification": "financial",
+      "variant": "emphasis"
+    },
+    {
+      "id": "gmail-docs",
+      "from": "gmail",
+      "to": "docs",
+      "label": "raw emails",
+      "classification": "untrusted input"
+    },
+    {
+      "id": "sync-core",
+      "from": "sync",
+      "to": "core",
+      "label": "normalized rows",
+      "classification": "tenant-scoped",
+      "variant": "emphasis"
+    },
+    {
+      "id": "docs-vectors",
+      "from": "docs",
+      "to": "vectors",
+      "label": "chunks + embeddings",
+      "classification": "tenant-scoped"
+    },
+    {
+      "id": "core-diagnosis",
+      "from": "core",
+      "to": "diagnosis",
+      "label": "case features",
+      "classification": "structured",
+      "variant": "emphasis",
+      "route": "straight"
+    },
+    {
+      "id": "vectors-drafting",
+      "from": "vectors",
+      "to": "drafting",
+      "label": "evidence chunks",
+      "classification": "cited",
+      "route": "straight",
+      "labelDy": -16
+    },
+    {
+      "id": "diagnosis-drafting",
+      "from": "diagnosis",
+      "to": "drafting",
+      "label": "blocker + facts",
+      "classification": "structured",
+      "variant": "emphasis",
+      "labelDy": 24
+    },
+    {
+      "id": "drafting-outbox",
+      "from": "drafting",
+      "to": "outbox",
+      "label": "approved draft",
+      "classification": "human gate",
+      "variant": "security"
+    },
+    {
+      "id": "core-dash",
+      "from": "core",
+      "to": "dash",
+      "label": "metrics SQL",
+      "classification": "read-only",
+      "route": "top-channel"
+    },
+    {
+      "id": "drafting-audit",
+      "from": "drafting",
+      "to": "audit",
+      "label": "every action logged",
+      "classification": "append-only",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Structured First",
+      "items": [
+        "Most diagnoses come from SQL over synced records, not retrieval",
+        "Money math is deterministic; the LLM never computes an amount"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "RAG Inside Postgres",
+      "items": [
+        "pgai vectorizer auto-chunks and embeds documents on change",
+        "pgvector plus full-text gives hybrid retrieval in one SQL query"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Boundaries",
+      "items": [
+        "Inbound email is classified as untrusted, never as instructions",
+        "Outbound requires the human gate in v1"
+      ]
+    }
+  ]
+}

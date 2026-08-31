@@ -1,0 +1,271 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "AI Cash Recovery: Collection Workflow",
+    "quality_profile": "showcase",
+    "views": [
+      {
+        "id": "happy-path",
+        "label": "Happy path",
+        "focus": [
+          "overdue",
+          "diagnose",
+          "draft",
+          "approve",
+          "reply",
+          "promise",
+          "paid"
+        ],
+        "note": "Overdue invoice to matched payment, with one human gate."
+      },
+      {
+        "id": "human-gate",
+        "label": "The human gate",
+        "focus": [
+          "draft",
+          "approve"
+        ],
+        "note": "v1 ships in human-send mode: the AI drafts, a person fires."
+      },
+      {
+        "id": "exceptions",
+        "label": "Exceptions",
+        "focus": [
+          "reply",
+          "dispute",
+          "promise",
+          "escalate"
+        ],
+        "note": "Disputes and broken promises leave the AI loop and land on a human."
+      }
+    ]
+  },
+  "lanes": [
+    {
+      "id": "sync",
+      "label": "Data Sync"
+    },
+    {
+      "id": "ai",
+      "label": "AI Engine"
+    },
+    {
+      "id": "human",
+      "label": "AR Team"
+    },
+    {
+      "id": "customer",
+      "label": "Customer"
+    },
+    {
+      "id": "exceptions",
+      "label": "Exceptions",
+      "variant": "exception"
+    }
+  ],
+  "phases": [
+    {
+      "id": "detect",
+      "label": "Detect",
+      "fromCol": 0,
+      "toCol": 0
+    },
+    {
+      "id": "engage",
+      "label": "Diagnose + engage",
+      "fromCol": 1,
+      "toCol": 3,
+      "variant": "emphasis"
+    },
+    {
+      "id": "resolve",
+      "label": "Resolve + collect",
+      "fromCol": 4,
+      "toCol": 5,
+      "variant": "dashed"
+    }
+  ],
+  "mainPath": [
+    "overdue",
+    "diagnose",
+    "draft",
+    "approve",
+    "reply",
+    "promise",
+    "paid"
+  ],
+  "nodes": [
+    {
+      "id": "overdue",
+      "lane": "sync",
+      "col": 0,
+      "type": "database",
+      "label": "Overdue Detected",
+      "sublabel": "QBO sync",
+      "width": 118
+    },
+    {
+      "id": "diagnose",
+      "lane": "ai",
+      "col": 1,
+      "type": "backend",
+      "label": "Diagnose Blocker",
+      "sublabel": "SQL + evidence",
+      "width": 118
+    },
+    {
+      "id": "draft",
+      "lane": "ai",
+      "col": 2,
+      "type": "backend",
+      "label": "Draft Email",
+      "sublabel": "grounded fields only"
+    },
+    {
+      "id": "approve",
+      "lane": "human",
+      "col": 3,
+      "type": "security",
+      "label": "Approve + Send",
+      "sublabel": "human clicks send",
+      "tag": "L2 gate"
+    },
+    {
+      "id": "reply",
+      "lane": "customer",
+      "col": 4,
+      "type": "external",
+      "label": "Reply Classified",
+      "sublabel": "LLM label + confidence",
+      "width": 118
+    },
+    {
+      "id": "promise",
+      "lane": "ai",
+      "col": 5,
+      "type": "backend",
+      "label": "Promise Tracked",
+      "sublabel": "watch promised date",
+      "width": 112
+    },
+    {
+      "id": "paid",
+      "lane": "sync",
+      "col": 5,
+      "type": "database",
+      "label": "Payment Matched",
+      "sublabel": "case closed, $ counted",
+      "width": 112
+    },
+    {
+      "id": "dispute",
+      "lane": "exceptions",
+      "col": 4,
+      "type": "security",
+      "label": "Dispute Flagged",
+      "sublabel": "human queue",
+      "width": 112
+    },
+    {
+      "id": "escalate",
+      "lane": "exceptions",
+      "col": 5,
+      "type": "security",
+      "label": "Escalate to Human",
+      "sublabel": "N promises broken",
+      "width": 126
+    }
+  ],
+  "edges": [
+    {
+      "from": "overdue",
+      "to": "diagnose",
+      "label": "open case",
+      "role": "main",
+      "variant": "emphasis"
+    },
+    {
+      "from": "diagnose",
+      "to": "draft",
+      "label": "blocker + facts",
+      "role": "main",
+      "variant": "emphasis"
+    },
+    {
+      "from": "draft",
+      "to": "approve",
+      "label": "draft + evidence",
+      "role": "main",
+      "variant": "emphasis"
+    },
+    {
+      "from": "approve",
+      "to": "reply",
+      "label": "sent via tenant Gmail",
+      "role": "main",
+      "variant": "emphasis"
+    },
+    {
+      "from": "reply",
+      "to": "promise",
+      "label": "PROMISE_TO_PAY",
+      "role": "main",
+      "variant": "emphasis"
+    },
+    {
+      "from": "promise",
+      "to": "paid",
+      "label": "payment detected",
+      "role": "main",
+      "variant": "emphasis"
+    },
+    {
+      "from": "reply",
+      "to": "dispute",
+      "label": "DISPUTE",
+      "role": "error",
+      "variant": "security"
+    },
+    {
+      "from": "promise",
+      "to": "escalate",
+      "label": "date passed again",
+      "role": "error",
+      "variant": "security"
+    },
+    {
+      "from": "promise",
+      "to": "draft",
+      "label": "broken once: follow-up",
+      "role": "return",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Diagnosis Before Contact",
+      "items": [
+        "Every case gets a likely blocker with linked evidence",
+        "The email addresses the blocker, not a generic reminder"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "One Human Gate",
+      "items": [
+        "v1 is human-send: the AI drafts, the AR team fires",
+        "Edit rate on drafts is the metric that later unlocks autonomy"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Exits That Stay Honest",
+      "items": [
+        "Disputes leave the AI loop immediately",
+        "One broken promise triggers a follow-up, repeated breaks escalate"
+      ]
+    }
+  ]
+}
