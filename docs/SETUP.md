@@ -26,7 +26,7 @@ port **5433** (avoids clashing with a locally installed Postgres) and applies
 | What | Where | Notes |
 |---|---|---|
 | QuickBooks developer app | developer.intuit.com | OAuth2 client id + secret. Create a **sandbox company** and seed it with test customers/invoices/payments. Production keys require Intuit app review; start it early. |
-| Google Cloud project | console.cloud.google.com | Enable Gmail API. OAuth consent screen + client id/secret with scopes `gmail.readonly`, `gmail.send`, `gmail.modify`. A dedicated test Google account plays the tenant mailbox. |
+| Google Cloud project | console.cloud.google.com | Enable Gmail API. OAuth consent screen + client id/secret with scopes `gmail.readonly`, `gmail.send`, `gmail.modify`. A dedicated test Google account plays the tenant mailbox. These are **restricted scopes**: dev/test works unverified (test users), but production requires Google OAuth verification + an annual CASA security assessment — weeks of lead time, start before the pilot. |
 | LLM provider key | Anthropic (default) | Behind the provider abstraction; one env var swaps provider/model. |
 | Embedding provider key | OpenAI (default for pgai) | Used only by the pgai vectorizer; swappable in the vectorizer declaration. |
 | Rerank key (later) | Cohere or Voyage | Not needed for v1 start; the hybrid query ships without it. |

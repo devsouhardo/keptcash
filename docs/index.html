@@ -592,7 +592,7 @@ Interactive system diagrams are linked in <a href="#diagrams">section 6</a>. For
 <tr><td rowspan="5">Runtime APIs</td><td>Anthropic API</td><td>LLM: diagnosis, classification, drafting (model per task via the provider abstraction)</td><td class="warn">Paid per token; one team API key</td></tr>
 <tr><td>OpenAI API</td><td>Embeddings only (<code>text-embedding-3-small</code> via the pgai vectorizer)</td><td class="warn">Paid per token; small volumes</td></tr>
 <tr><td>Intuit Developer (QBO)</td><td>Accounting sync; sandbox company for dev + e2e</td><td>Free; production keys need Intuit app review — start early</td></tr>
-<tr><td>Google Cloud (Gmail API)</td><td>Tenant mailbox send/read; dedicated test Google account for dev + e2e</td><td>Free tier; production OAuth consent needs Google verification</td></tr>
+<tr><td>Google Cloud (Gmail API)</td><td>Tenant mailbox send/read; dedicated test Google account for dev + e2e</td><td class="warn">Free tier — but Gmail scopes are RESTRICTED: production needs Google OAuth verification + an annual CASA security assessment (weeks of lead time, possible assessor cost). Start before the pilot.</td></tr>
 <tr><td>Cohere or Voyage</td><td>Rerank over hybrid retrieval hits</td><td class="dim">Later — only if retrieval quality demands</td></tr>
 <tr><td rowspan="4">Hosting (§7.1)</td><td>Dokploy VPS (Hetzner)</td><td>Everything we run: web, api, worker, Postgres, vectorizer</td><td class="warn">~€10-40/mo depending on box</td></tr>
 <tr><td>Cloudflare</td><td>DNS, TLS, WAF; R2 for attachments + nightly db backups</td><td>Free plan; R2 pay-per-GB (zero egress fees)</td></tr>
@@ -613,43 +613,70 @@ Interactive system diagrams are linked in <a href="#diagrams">section 6</a>. For
 <!-- ================= 7 DATA ================= -->
 <h2 id="data"><span class="num">8</span>Data model</h2>
 
-<p>Full draft DDL: <a href="schema.sql"><code>docs/schema.sql</code></a>. Fourteen entities for v1 (the PRD lists 23; the rest arrive with the features that need them). Every tenant-scoped table carries <code>tenant_id</code>, enforced by a central query layer, with row-level security as belt and braces.</p>
+<p>Full draft DDL: <a href="schema.sql"><code>docs/schema.sql</code></a>. <b>Every PRD entity ships in the v1 schema — 24 tables</b> (the diagram below shows the core relationships; Roles, Contracts, PurchaseOrders, CreditNotes, RiskScores, CollectionActions, AgentActions, Approvals and Notifications are in the DDL alongside them). Every tenant-scoped table carries <code>tenant_id</code>, enforced by a central query layer, with row-level security as belt and braces.</p>
 
-<svg viewBox="0 0 960 300" role="img" aria-label="Entity relationships">
+<svg viewBox="0 0 960 460" role="img" aria-label="Entity relationships — all 24 tables">
+  <g font-size="11" fill="#9a9a9a" letter-spacing="1">
+    <text x="95" y="14" text-anchor="middle">TENANCY</text>
+    <text x="290" y="14" text-anchor="middle">SYNCED RECORDS</text>
+    <text x="490" y="14" text-anchor="middle">CASE ENGINE</text>
+    <text x="690" y="14" text-anchor="middle">RAG</text>
+    <text x="880" y="14" text-anchor="middle">OBSERVABILITY</text>
+  </g>
   <g font-size="12.5" text-anchor="middle">
     <g fill="#fff">
-      <rect x="20" y="20" width="120" height="40" rx="6" fill="#0d0d0d" stroke="#f87171"/><text x="80" y="45">Tenant</text>
-      <rect x="20" y="90" width="120" height="40" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="80" y="115">User / Role</text>
-      <rect x="20" y="160" width="120" height="40" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="80" y="185">Integration</text>
-      <rect x="230" y="90" width="130" height="40" rx="6" fill="#0d0d0d" stroke="#60a5fa"/><text x="295" y="115">Customer</text>
-      <rect x="230" y="160" width="130" height="40" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="295" y="185">Contact</text>
-      <rect x="440" y="90" width="130" height="40" rx="6" fill="#0d0d0d" stroke="#4ade80"/><text x="505" y="115">Invoice</text>
-      <rect x="440" y="160" width="130" height="40" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="505" y="185">Payment</text>
-      <rect x="650" y="90" width="150" height="40" rx="6" fill="#0d0d0d" stroke="#fbbf24"/><text x="725" y="115">CollectionCase</text>
-      <rect x="650" y="160" width="150" height="40" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="725" y="185">Communication</text>
-      <rect x="650" y="230" width="150" height="40" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="725" y="255">PromiseToPay</text>
-      <rect x="440" y="230" width="130" height="40" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="505" y="255">Dispute</text>
-      <rect x="230" y="230" width="130" height="40" rx="6" fill="#0d0d0d" stroke="#c084fc"/><text x="295" y="255">Document</text>
-      <rect x="20" y="230" width="120" height="40" rx="6" fill="#0d0d0d" stroke="#c084fc"/><text x="80" y="255">DocChunk</text>
-      <rect x="840" y="160" width="110" height="40" rx="6" fill="#0d0d0d" stroke="#f87171"/><text x="895" y="185">AuditLog</text>
+      <rect x="20" y="20" width="150" height="36" rx="6" fill="#0d0d0d" stroke="#f87171"/><text x="95" y="43">Tenant</text>
+      <rect x="20" y="76" width="150" height="36" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="95" y="99">Role</text>
+      <rect x="20" y="132" width="150" height="36" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="95" y="155">User</text>
+      <rect x="20" y="188" width="150" height="36" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="95" y="211">Integration</text>
+      <rect x="20" y="244" width="150" height="36" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="95" y="267">Notification</text>
+      <rect x="215" y="20" width="150" height="36" rx="6" fill="#0d0d0d" stroke="#60a5fa"/><text x="290" y="43">Customer</text>
+      <rect x="215" y="76" width="150" height="36" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="290" y="99">Contact</text>
+      <rect x="215" y="132" width="150" height="36" rx="6" fill="#0d0d0d" stroke="#4ade80"/><text x="290" y="155">Invoice</text>
+      <rect x="215" y="188" width="150" height="36" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="290" y="211">Payment</text>
+      <rect x="215" y="244" width="150" height="36" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="290" y="267">CreditNote</text>
+      <rect x="215" y="300" width="150" height="36" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="290" y="323">Contract</text>
+      <rect x="215" y="356" width="150" height="36" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="290" y="379">PurchaseOrder</text>
+      <rect x="410" y="20" width="160" height="36" rx="6" fill="#0d0d0d" stroke="#fbbf24"/><text x="490" y="43">CollectionCase</text>
+      <rect x="410" y="76" width="160" height="36" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="490" y="99">Communication</text>
+      <rect x="410" y="132" width="160" height="36" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="490" y="155">PromiseToPay</text>
+      <rect x="410" y="188" width="160" height="36" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="490" y="211">Dispute</text>
+      <rect x="410" y="244" width="160" height="36" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="490" y="267">Approval</text>
+      <rect x="410" y="300" width="160" height="36" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="490" y="323">CollectionAction</text>
+      <rect x="410" y="356" width="160" height="36" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="490" y="379">RiskScore</text>
+      <rect x="615" y="20" width="150" height="36" rx="6" fill="#0d0d0d" stroke="#c084fc"/><text x="690" y="43">Document</text>
+      <rect x="615" y="76" width="150" height="36" rx="6" fill="#0d0d0d" stroke="#c084fc"/><text x="690" y="99">DocChunk</text>
+      <rect x="810" y="20" width="140" height="36" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="880" y="43">AgentRun</text>
+      <rect x="810" y="76" width="140" height="36" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="880" y="99">AgentAction</text>
+      <rect x="810" y="132" width="140" height="36" rx="6" fill="#0d0d0d" stroke="#f87171"/><text x="880" y="155">AuditLog</text>
     </g>
     <g stroke="#2a2a2a" fill="none">
-      <line x1="140" y1="40" x2="295" y2="86"/>
-      <line x1="80" y1="60" x2="80" y2="86"/>
-      <line x1="80" y1="130" x2="80" y2="156"/>
-      <line x1="360" y1="110" x2="436" y2="110"/>
-      <line x1="295" y1="130" x2="295" y2="156"/>
-      <line x1="570" y1="110" x2="646" y2="110"/>
-      <line x1="505" y1="130" x2="505" y2="156"/>
-      <line x1="725" y1="130" x2="725" y2="156"/>
-      <line x1="725" y1="200" x2="725" y2="226"/>
-      <line x1="650" y1="245" x2="574" y2="248"/>
-      <line x1="436" y1="248" x2="360" y2="250"/>
-      <line x1="230" y1="250" x2="144" y2="250"/>
-      <line x1="800" y1="180" x2="836" y2="180"/>
+      <line x1="95" y1="56" x2="95" y2="72"/>
+      <line x1="95" y1="112" x2="95" y2="128"/>
+      <line x1="95" y1="168" x2="95" y2="184"/>
+      <line x1="95" y1="224" x2="95" y2="240"/>
+      <line x1="290" y1="56" x2="290" y2="72"/>
+      <line x1="290" y1="112" x2="290" y2="128"/>
+      <line x1="290" y1="168" x2="290" y2="184"/>
+      <line x1="290" y1="224" x2="290" y2="240"/>
+      <line x1="290" y1="280" x2="290" y2="296"/>
+      <line x1="290" y1="336" x2="290" y2="352"/>
+      <line x1="365" y1="150" x2="406" y2="42"/>
+      <line x1="490" y1="56" x2="490" y2="72"/>
+      <line x1="490" y1="112" x2="490" y2="128"/>
+      <line x1="490" y1="168" x2="490" y2="184"/>
+      <line x1="490" y1="224" x2="490" y2="240"/>
+      <line x1="490" y1="280" x2="490" y2="296"/>
+      <line x1="490" y1="336" x2="490" y2="352"/>
+      <line x1="570" y1="94" x2="611" y2="42"/>
+      <line x1="365" y1="318" x2="611" y2="46"/>
+      <line x1="690" y1="56" x2="690" y2="72"/>
+      <line x1="880" y1="56" x2="880" y2="72"/>
+      <line x1="880" y1="112" x2="880" y2="128"/>
     </g>
   </g>
-  <text x="20" y="292" fill="#9a9a9a" font-size="11">Lines are foreign keys. AuditLog references everything by (entity_type, entity_id). DocChunk carries the pgvector embedding.</text>
+  <text x="20" y="428" fill="#9a9a9a" font-size="11">All 24 tables of the v1 schema, grouped by domain. Lines are representative foreign keys; the full graph is in schema.sql.</text>
+  <text x="20" y="446" fill="#9a9a9a" font-size="11">tenant_id on every business table. AuditLog references everything by (entity_type, entity_id). DocChunk carries the pgvector embedding.</text>
 </svg>
 
 <table>
@@ -661,6 +688,14 @@ Interactive system diagrams are linked in <a href="#diagrams">section 6</a>. For
 <tr><td><b>Dispute</b></td><td>case_id, reason_claimed, flagged_at, resolved_by, resolution, outcome_amount</td></tr>
 <tr><td><b>AuditLog</b></td><td>append-only: actor (user / agent / system), action, entity refs, before/after snapshot, agent_run_id. No UPDATE or DELETE grants.</td></tr>
 <tr><td><b>Document / DocChunk</b></td><td>source (email attachment, upload), classified type, chunk text, embedding vector, all tenant-scoped</td></tr>
+<tr><td><b>Role</b></td><td>tenant-scoped; staff/manager/admin seeded per tenant with a rank for gating; custom roles are rows, not schema changes</td></tr>
+<tr><td><b>Contract / PurchaseOrder</b></td><td>structured row (terms, po_number, amount, dates) + document_id to the source file that RAG embeds; POs link to their invoice</td></tr>
+<tr><td><b>CreditNote</b></td><td>synced from QBO CreditMemo; creation is human-only, in QBO — this mirrors, never originates</td></tr>
+<tr><td><b>RiskScore</b></td><td>score, method (<code>heuristic</code> in v1, <code>ml</code> later — same table), model_version, features jsonb, per invoice/case</td></tr>
+<tr><td><b>CollectionAction</b></td><td>every planned/executed cadence step: action_type, scheduled_for, executed_at, status (scheduled/executed/suspended/cancelled)</td></tr>
+<tr><td><b>AgentAction</b></td><td>per-tool step trace inside an agent_run: seq, tool, input, output_summary — agent_runs is the summary, this is the trace</td></tr>
+<tr><td><b>Approval</b></td><td>one row per human-send decision: decided_by, decision, was_edited, reject reason (the edit-rate training signal, queryable)</td></tr>
+<tr><td><b>Notification</b></td><td>per-user in-app rows (approval_pending, manager_flag, sync_error); delivery also via transactional email</td></tr>
 </table>
 
 <!-- ================= 8 API ================= -->
@@ -887,16 +922,18 @@ get_payment_status()      create_dispute()          escalate_case()
 <h3>Connector interface</h3>
 <p>Every future connector (NetSuite, Xero, Outlook, SMS, voice) implements the same abstraction the QBO and Gmail connectors establish: <code>authenticate()</code>, <code>fetch_data()</code>, <code>push_data()</code>, <code>subscribe_events()</code>, <code>refresh_token()</code>, <code>health_check()</code> &mdash; with retries, idempotency, rate-limit handling and token refresh in the shared layer, not per connector.</p>
 
-<h3>Entities deferred from the data model</h3>
+<h3>Data model: nothing deferred</h3>
+<p><b>All PRD entities are in the v1 schema</b> (<a href="schema.sql"><code>docs/schema.sql</code></a>, 24 tables) — an earlier draft deferred nine of them; that deferral is reversed. What populates each in v1:</p>
 <table>
-<tr><th>PRD entity</th><th>Status in v1</th></tr>
-<tr><td><code>Role</code></td><td>Enum on <code>users</code>; becomes a table if custom roles ship</td></tr>
-<tr><td><code>Contract</code>, <code>PurchaseOrder</code></td><td>Rows in <code>documents</code> with a classified type; promoted to tables when contract intelligence ships</td></tr>
-<tr><td><code>CreditNote</code></td><td>With credit-note workflow (human-only per policy)</td></tr>
-<tr><td><code>RiskScore</code></td><td>With ML prediction; v1 stores heuristic risk on the case</td></tr>
-<tr><td><code>CollectionAction</code>, <code>AgentAction</code></td><td>Covered by <code>agent_runs</code> + <code>audit_log</code></td></tr>
-<tr><td><code>Approval</code></td><td>Approve/reject is recorded on the communication + audit log; a queue table arrives with L3 multi-step approvals</td></tr>
-<tr><td><code>Notification</code></td><td>With in-app notifications; v1 uses transactional email</td></tr>
+<tr><th>PRD entity</th><th>Populated in v1 by</th></tr>
+<tr><td><code>Role</code></td><td>Seeded per tenant (staff/manager/admin) at signup/seed; RBAC reads it</td></tr>
+<tr><td><code>Contract</code>, <code>PurchaseOrder</code></td><td>Document classification: a classified contract/PO file also creates its structured row</td></tr>
+<tr><td><code>CreditNote</code></td><td>QBO sync (CreditMemo mirror); creation stays human-only in QBO</td></tr>
+<tr><td><code>RiskScore</code></td><td>Diagnosis writes a <code>heuristic</code> row per analyzed invoice; ML rows join later, same table</td></tr>
+<tr><td><code>CollectionAction</code></td><td>Cadence scheduler: every planned/executed step is a row</td></tr>
+<tr><td><code>AgentAction</code></td><td>The engine's per-tool step trace inside each agent_run</td></tr>
+<tr><td><code>Approval</code></td><td>Every approve-send / reject-draft decision</td></tr>
+<tr><td><code>Notification</code></td><td>Approval-pending, manager-flag and sync-error events; also delivered as transactional email</td></tr>
 </table>
 
 </main>

@@ -14,11 +14,22 @@ create table tenants (
   created_at    timestamptz not null default now()
 );
 
+-- Built-in roles (staff/manager/admin) are seeded per tenant; custom roles are
+-- rows here too, so RBAC never needs a schema change to grow.
+create table roles (
+  id            uuid primary key default gen_random_uuid(),
+  tenant_id     uuid not null references tenants(id),
+  name          text not null,                 -- staff, manager, admin, or custom
+  rank          int  not null,                 -- ordering for require_role: staff=10, manager=20, admin=30
+  built_in      boolean not null default true,
+  unique (tenant_id, name)
+);
+
 create table users (
   id            uuid primary key default gen_random_uuid(),
   tenant_id     uuid not null references tenants(id),
   email         text not null unique,
-  role          text not null check (role in ('staff','manager','admin')),
+  role_id       uuid not null references roles(id),
   mfa_enrolled  boolean not null default false,
   created_at    timestamptz not null default now()
 );
@@ -84,6 +95,48 @@ create table payments (
   unique (tenant_id, qbo_id)
 );
 
+-- Credit notes sync from QBO (CreditMemo). Creating one is HUMAN-ONLY, in QBO;
+-- this table mirrors them so diagnosis and matching see the full AR picture.
+create table credit_notes (
+  id            uuid primary key default gen_random_uuid(),
+  tenant_id     uuid not null references tenants(id),
+  customer_id   uuid references customers(id),
+  invoice_id    uuid references invoices(id),
+  qbo_id        text not null,
+  amount_cents  bigint not null,
+  reason        text,
+  issued_date   date not null,
+  synced_at     timestamptz not null,
+  unique (tenant_id, qbo_id)
+);
+
+-- Contracts and POs are first-class records. Their source file lives in
+-- documents (and is embedded for RAG); the structured row carries the fields
+-- diagnosis and dispute comparison query directly.
+create table contracts (
+  id            uuid primary key default gen_random_uuid(),
+  tenant_id     uuid not null references tenants(id),
+  customer_id   uuid not null references customers(id),
+  document_id   uuid,                          -- fk added after documents (declared below)
+  title         text,
+  payment_terms text,
+  effective_date date,
+  end_date      date,
+  created_at    timestamptz not null default now()
+);
+
+create table purchase_orders (
+  id            uuid primary key default gen_random_uuid(),
+  tenant_id     uuid not null references tenants(id),
+  customer_id   uuid not null references customers(id),
+  invoice_id    uuid references invoices(id),
+  document_id   uuid,                          -- fk added after documents (declared below)
+  po_number     text not null,
+  amount_cents  bigint,
+  issued_date   date,
+  created_at    timestamptz not null default now()
+);
+
 -- ---------------------------------------------------------- case engine
 -- State moves ONLY via the transition() function; the CHECK mirrors the
 -- allowed-transition table in the planning pack, section 10.
@@ -114,6 +167,57 @@ create table communications (
   classification text,                         -- PROMISE / DISPUTE / DOC_REQUEST / ...
   classification_confidence real,
   occurred_at   timestamptz not null default now()
+);
+
+-- Heuristic in v1 (method='heuristic'), ML later — same table, no migration.
+create table risk_scores (
+  id            uuid primary key default gen_random_uuid(),
+  tenant_id     uuid not null references tenants(id),
+  invoice_id    uuid not null references invoices(id),
+  case_id       uuid references collection_cases(id),
+  score         real not null,                 -- 0..1 probability-of-problem style
+  method        text not null check (method in ('heuristic','ml')),
+  model_version text,
+  features      jsonb not null default '{}',
+  computed_at   timestamptz not null default now()
+);
+
+-- Every planned/executed collection step (cadence touches, escalations) as a
+-- row: the schedule the worker executes and the history the UI shows.
+create table collection_actions (
+  id            uuid primary key default gen_random_uuid(),
+  tenant_id     uuid not null references tenants(id),
+  case_id       uuid not null references collection_cases(id),
+  action_type   text not null,                 -- first_email, followup, escalation, manager_flag, human_review
+  communication_id uuid references communications(id),
+  scheduled_for timestamptz not null,
+  executed_at   timestamptz,
+  status        text not null default 'scheduled' check (status in ('scheduled','executed','suspended','cancelled'))
+);
+
+-- The human-send gate as first-class rows (one per approval decision).
+create table approvals (
+  id            uuid primary key default gen_random_uuid(),
+  tenant_id     uuid not null references tenants(id),
+  case_id       uuid not null references collection_cases(id),
+  communication_id uuid references communications(id),
+  action_type   text not null,                 -- send_email, ...
+  requested_at  timestamptz not null default now(),
+  decided_by    uuid references users(id),
+  decided_at    timestamptz,
+  decision      text check (decision in ('approved','rejected')),
+  was_edited    boolean,
+  reason        text                           -- reject reason (training signal)
+);
+
+create table notifications (
+  id            uuid primary key default gen_random_uuid(),
+  tenant_id     uuid not null references tenants(id),
+  user_id       uuid not null references users(id),
+  kind          text not null,                 -- approval_pending, manager_flag, sync_error, ...
+  payload       jsonb not null default '{}',
+  created_at    timestamptz not null default now(),
+  read_at       timestamptz
 );
 
 create table promises_to_pay (
@@ -151,6 +255,11 @@ create table documents (
   content       text not null,                 -- extracted text; pgai watches this column
   created_at    timestamptz not null default now()
 );
+
+-- documents is declared after contracts/purchase_orders, so their source-file
+-- links attach here:
+alter table contracts       add constraint contracts_document_fk       foreign key (document_id) references documents(id);
+alter table purchase_orders add constraint purchase_orders_document_fk foreign key (document_id) references documents(id);
 
 -- Chunk store written by the pgai vectorizer. Every chunk keeps its
 -- document_id, so every retrieved fact cites a source record (evidence link).
@@ -206,6 +315,20 @@ create table agent_runs (
   external_result jsonb,
   started_at    timestamptz not null default now(),
   finished_at   timestamptz
+);
+
+-- Per-tool granularity inside an agent run: which tool, what input shape,
+-- what came back. agent_runs is the summary; this is the step trace.
+create table agent_actions (
+  id            bigserial primary key,
+  tenant_id     uuid not null references tenants(id),
+  agent_run_id  uuid not null references agent_runs(id),
+  seq           int  not null,
+  tool          text not null,                 -- get_invoice, send_email, ...
+  input         jsonb not null default '{}',
+  output_summary jsonb not null default '{}',
+  at            timestamptz not null default now(),
+  unique (agent_run_id, seq)
 );
 
 -- Append-only. Role used by the app has INSERT + SELECT only; no UPDATE,
