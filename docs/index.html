@@ -531,6 +531,7 @@ Interactive system diagrams are linked in <a href="#diagrams">section 6</a>. For
 <tr><td>Frontend</td><td><b>Next.js + TypeScript</b></td><td>Dashboard-heavy product; server components for data tables; strict TS end to end.</td></tr>
 <tr><td>Database</td><td><b>PostgreSQL, one instance</b></td><td>Rows, vectors, full-text and audit in one place. No second datastore until scale forces it.</td></tr>
 <tr><td>RAG</td><td><b>pgvector + pgai vectorizer</b></td><td>Client requires RAG. pgai declares "embed this column" once and owns chunking, embedding calls and sync. Hybrid = vector + tsvector in one SQL query; <code>tenant_id</code> in the same WHERE clause = hard isolation. Rejected: Cloudflare AutoRAG (per-account instance cap kills per-tenant isolation), external vector DBs (second vendor holding customer financials, no need at this scale).</td></tr>
+<tr><td>Auth</td><td><b>Clerk</b></td><td>Hosted auth: signup/login UI, passwords, sessions, TOTP MFA, and Organizations (a Clerk org IS a tenant; org roles map to staff/manager/admin). Backend verifies Clerk session JWTs via JWKS; Postgres keeps user/role mirrors so FKs, RLS and audit stay local. Buys back ~2 issues of auth code and all of its attack surface.</td></tr>
 <tr><td>LLM access</td><td><b>Thin provider abstraction</b></td><td>One interface, model per task (cheap model for classification, strong model for diagnosis). No framework; a module with typed functions.</td></tr>
 <tr><td>Jobs</td><td><b>Postgres-backed queue</b> (e.g. worker polling <code>SKIP LOCKED</code>)</td><td>Sync, sequences and promise watches are minutes-scale, not milliseconds. No Redis/broker until proven necessary.</td></tr>
 <tr><td>Email</td><td><b>Gmail API, tenant OAuth</b></td><td>Sends from the customer's own mailbox: deliverability + authenticity. Watch/poll for replies.</td></tr>
@@ -589,7 +590,8 @@ Interactive system diagrams are linked in <a href="#diagrams">section 6</a>. For
 
 <table>
 <tr><th>Layer</th><th>Tool / service</th><th>Used for</th><th>Cost / account</th></tr>
-<tr><td rowspan="5">Runtime APIs</td><td>Anthropic API</td><td>LLM: diagnosis, classification, drafting (model per task via the provider abstraction)</td><td class="warn">Paid per token; one team API key</td></tr>
+<tr><td rowspan="6">Runtime APIs</td><td>Clerk</td><td>Auth: login UI, sessions, MFA, Organizations-as-tenants; backend verifies its JWTs, webhooks sync user/role mirrors</td><td class="warn">Free to 10k MAU; custom org roles + MFA sit on the Pro tier (~$25/mo + add-ons) — budget Pro from the pilot</td></tr>
+<tr><td>Anthropic API</td><td>LLM: diagnosis, classification, drafting (model per task via the provider abstraction)</td><td class="warn">Paid per token; one team API key</td></tr>
 <tr><td>OpenAI API</td><td>Embeddings only (<code>text-embedding-3-small</code> via the pgai vectorizer)</td><td class="warn">Paid per token; small volumes</td></tr>
 <tr><td>Intuit Developer (QBO)</td><td>Accounting sync; sandbox company for dev + e2e</td><td>Free; production keys need Intuit app review — start early</td></tr>
 <tr><td>Google Cloud (Gmail API)</td><td>Tenant mailbox send/read; dedicated test Google account for dev + e2e</td><td class="warn">Free tier — but Gmail scopes are RESTRICTED: production needs Google OAuth verification + an annual CASA security assessment (weeks of lead time, possible assessor cost). Start before the pilot.</td></tr>
@@ -702,7 +704,9 @@ Interactive system diagrams are linked in <a href="#diagrams">section 6</a>. For
 <h2 id="api"><span class="num">9</span>API surface (v1)</h2>
 
 <pre>
-POST /auth/login                          session + MFA
+(auth is Clerk: login/MFA UI + sessions live there; the api verifies
+ Clerk session JWTs on every route — no password endpoints of our own)
+POST /webhooks/clerk                      svix-signed user/org/role sync
 GET  /dashboard                           totals, aging buckets, $ recovered, DSO
 GET  /invoices?state=&amp;bucket=             synced invoices w/ risk + blocker
 GET  /invoices/{id}                       profile + evidence + timeline
@@ -804,7 +808,7 @@ POST /integrations/gmail/connect
 <ul>
   <li>TLS in transit, encryption at rest, secrets in a manager (never in env-committed files)</li>
   <li>OAuth for QBO and Gmail; tokens encrypted, refresh handled centrally</li>
-  <li>RBAC: staff / manager / admin; MFA on all accounts</li>
+  <li>Auth via Clerk: passwords/sessions/TOTP MFA are Clerk's problem; the api verifies its JWTs (JWKS, issuer-pinned) and enforces RBAC from mirrored org roles (staff / manager / admin); MFA required for all accounts via Clerk policy</li>
   <li><code>tenant_id</code> on every row; scoping in one query layer + Postgres RLS</li>
   <li>Per-tenant rate limits; idempotent writes</li>
   <li>Configurable data retention per tenant</li>

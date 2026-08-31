@@ -7,27 +7,35 @@ create extension if not exists vector;      -- pgvector
 -- pgai (Timescale) provides the vectorizer; see SETUP.md for install.
 
 -- ---------------------------------------------------------------- tenancy
+-- Auth is Clerk (clerk.com). A tenant IS a Clerk Organization; users and roles
+-- are LOCAL MIRRORS of Clerk state (synced via Clerk webhooks + on-verify
+-- provisioning) so every FK, RLS policy and audit row stays inside Postgres.
 create table tenants (
   id            uuid primary key default gen_random_uuid(),
+  clerk_org_id  text unique,                   -- Clerk Organization id
   name          text not null,
   settings      jsonb not null default '{}',   -- policy config, autonomy level per action
   created_at    timestamptz not null default now()
 );
 
--- Built-in roles (staff/manager/admin) are seeded per tenant; custom roles are
--- rows here too, so RBAC never needs a schema change to grow.
+-- Mirrors Clerk org roles (org:staff / org:manager / org:admin, custom later);
+-- rank drives require_role ordering. Synced, never authored here.
 create table roles (
   id            uuid primary key default gen_random_uuid(),
   tenant_id     uuid not null references tenants(id),
+  clerk_role    text not null,                 -- e.g. org:staff, org:manager, org:admin
   name          text not null,                 -- staff, manager, admin, or custom
-  rank          int  not null,                 -- ordering for require_role: staff=10, manager=20, admin=30
+  rank          int  not null,                 -- staff=10, manager=20, admin=30
   built_in      boolean not null default true,
   unique (tenant_id, name)
 );
 
+-- Mirror of Clerk users (per org membership). Passwords, sessions and MFA live
+-- in Clerk; mfa_enrolled mirrors Clerk's two-factor state for policy checks.
 create table users (
   id            uuid primary key default gen_random_uuid(),
   tenant_id     uuid not null references tenants(id),
+  clerk_user_id text not null unique,
   email         text not null unique,
   role_id       uuid not null references roles(id),
   mfa_enrolled  boolean not null default false,

@@ -25,6 +25,7 @@ port **5433** (avoids clashing with a locally installed Postgres) and applies
 
 | What | Where | Notes |
 |---|---|---|
+| Clerk application | clerk.com | Auth (login UI, sessions, TOTP MFA) + **Organizations = tenants**. Create a dev instance; enable Organizations; define org roles `org:staff`, `org:manager`, `org:admin`; enable TOTP 2FA. Keys: publishable + secret; add a webhook endpoint (user/org/membership events, svix secret). Free to 10k MAU; custom org roles + MFA need Pro. |
 | QuickBooks developer app | developer.intuit.com | OAuth2 client id + secret. Create a **sandbox company** and seed it with test customers/invoices/payments. Production keys require Intuit app review; start it early. |
 | Google Cloud project | console.cloud.google.com | Enable Gmail API. OAuth consent screen + client id/secret with scopes `gmail.readonly`, `gmail.send`, `gmail.modify`. A dedicated test Google account plays the tenant mailbox. These are **restricted scopes**: dev/test works unverified (test users), but production requires Google OAuth verification + an annual CASA security assessment — weeks of lead time, start before the pilot. |
 | LLM provider key | Anthropic (default) | Behind the provider abstraction; one env var swaps provider/model. |
@@ -44,6 +45,7 @@ port **5433** (avoids clashing with a locally installed Postgres) and applies
 
 ```
 DATABASE_URL=
+NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=   CLERK_SECRET_KEY=   CLERK_WEBHOOK_SECRET=
 QBO_CLIENT_ID=            QBO_CLIENT_SECRET=        QBO_ENVIRONMENT=sandbox
 GOOGLE_CLIENT_ID=         GOOGLE_CLIENT_SECRET=
 ANTHROPIC_API_KEY=        LLM_MODEL_DIAGNOSIS=      LLM_MODEL_CLASSIFY=
