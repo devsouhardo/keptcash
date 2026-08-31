@@ -1,5 +1,5 @@
 {
-  "name": "ai-cash-recovery-frontend",
+  "name": "keptcash-frontend",
   "private": true,
   "engines": { "node": ">=20" },
   "packageManager": "pnpm@10.33.0",

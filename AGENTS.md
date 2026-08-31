@@ -1,6 +1,6 @@
-# AI Cash Recovery — agent guide
+# Keptcash — agent guide
 
-AI accounts-receivable employee: diagnoses why each overdue invoice is unpaid,
+**Keptcash**: the AI accounts-receivable employee. Diagnoses why each overdue invoice is unpaid,
 drafts the targeted collection email (human clicks send in v1), tracks promises
 and disputes, matches payments, reports one number: dollars recovered.
 

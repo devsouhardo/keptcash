@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "dataflow",
   "meta": {
-    "title": "AI Cash Recovery: Data Flow",
+    "title": "Keptcash: Data Flow",
     "quality_profile": "showcase",
     "views": [
       {

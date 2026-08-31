@@ -1,5 +1,5 @@
 {
-  "name": "ai-cash-recovery-e2e",
+  "name": "keptcash-e2e",
   "private": true,
   "engines": { "node": ">=20" },
   "packageManager": "pnpm@10.33.0",

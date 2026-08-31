@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: app
-      POSTGRES_DB: cashrecovery
+      POSTGRES_DB: keptcash
     # Host port 5433 to avoid colliding with a locally installed Postgres (common on macs).
     ports:
       - "5433:5432"
@@ -14,7 +14,7 @@ services:
       - dbdata:/var/lib/postgresql/data
       - ./docs/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U app -d cashrecovery"]
+      test: ["CMD-SHELL", "pg_isready -U app -d keptcash"]
       interval: 2s
       timeout: 3s
       retries: 30

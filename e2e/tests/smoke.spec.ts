@@ -6,7 +6,7 @@ import { API_URL } from "../helpers/env";
 
 test("web shell renders", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "AI Cash Recovery" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Keptcash" })).toBeVisible();
 });
 
 test("api is healthy and can reach the database", async ({ request }) => {

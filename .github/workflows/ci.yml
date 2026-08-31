@@ -48,11 +48,11 @@ jobs:
         with:
           node-version: 22
       - name: Start Postgres
-        run: docker compose up -d db && timeout 60 bash -c 'until docker compose exec -T db pg_isready -U app -d cashrecovery; do sleep 1; done'
+        run: docker compose up -d db && timeout 60 bash -c 'until docker compose exec -T db pg_isready -U app -d keptcash; do sleep 1; done'
       - name: Start api
         run: |
           cd backend && uv sync
-          DATABASE_URL=postgresql://app:app@localhost:5433/cashrecovery uv run uvicorn app.main:app --port 8000 &
+          DATABASE_URL=postgresql://app:app@localhost:5433/keptcash uv run uvicorn app.main:app --port 8000 &
       - name: Start web
         run: |
           cd frontend && pnpm install && pnpm build

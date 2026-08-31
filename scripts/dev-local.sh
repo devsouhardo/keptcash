@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# dev-local.sh — bring the AI Cash Recovery local stack up in one command.
+# dev-local.sh — bring the Keptcash local stack up in one command.
 # Works on macOS (bash 3.2) and Linux.
 #
 # Usage:
@@ -19,7 +19,7 @@
 #
 set -euo pipefail
 
-SESSION="cashrecovery-dev"
+SESSION="keptcash-dev"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 DB_PORT=5433
@@ -34,7 +34,7 @@ if command -v doppler >/dev/null 2>&1 && [ -n "$(cd "$ROOT" && doppler configure
 fi
 
 SERVERS=(
-  "api|cd backend && DATABASE_URL=\${DATABASE_URL:-postgresql://app:app@localhost:5433/cashrecovery} ${RUN}uv run uvicorn app.main:app --reload --port 8000"
+  "api|cd backend && DATABASE_URL=\${DATABASE_URL:-postgresql://app:app@localhost:5433/keptcash} ${RUN}uv run uvicorn app.main:app --reload --port 8000"
   "web|cd frontend && ${RUN}pnpm dev"
 )
 
@@ -69,7 +69,7 @@ ensure_infra() {
   fi
   # wait until healthy so the api's first db ping succeeds
   local i=0
-  until docker compose -f "$ROOT/docker-compose.yml" exec -T db pg_isready -U app -d cashrecovery >/dev/null 2>&1; do
+  until docker compose -f "$ROOT/docker-compose.yml" exec -T db pg_isready -U app -d keptcash >/dev/null 2>&1; do
     i=$((i+1)); [ "$i" -gt 60 ] && die "Postgres did not become healthy in 60s. Check: docker compose logs db"
     sleep 1
   done

@@ -2,7 +2,7 @@ from fastapi import FastAPI
 
 from .db import db_ok
 
-app = FastAPI(title="AI Cash Recovery API")
+app = FastAPI(title="Keptcash API")
 
 
 @app.get("/healthz")

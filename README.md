@@ -1,6 +1,6 @@
-# AI Cash Recovery
+# Keptcash
 
-AI accounts-receivable employee: diagnoses why each overdue invoice is unpaid, drafts the targeted collection email (human clicks send in v1), tracks promises and disputes, matches payments, and reports one number: dollars recovered.
+**Keptcash** (keptcash.com) — the AI accounts-receivable employee by Ledgercross AI: diagnoses why each overdue invoice is unpaid, drafts the targeted collection email (human clicks send in v1), tracks promises and disputes, matches payments, and reports one number: dollars recovered. Cash, kept.
 
 **Status: harness ready, features via GitHub issues.** Planning done, skeletons + test/verify harness in place; every feature is a granular issue built TDD-style.
 
