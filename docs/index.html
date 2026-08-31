@@ -73,7 +73,7 @@
 <a target="_blank" rel="noopener noreferrer" href="https://pp.tuiber.com/gv62d3zyyt8q">Cash Recovery brief</a> (the PRD read + our deviations) ·
 <a target="_blank" rel="noopener noreferrer" href="https://pp.tuiber.com/2uynjiahbq1e">Procurement Negotiator brief</a> ·
 <a target="_blank" rel="noopener noreferrer" href="https://pp.tuiber.com/lgzzc8lzg8e1">Two PRDs, one machine</a>.
-Interactive system diagrams are linked in <a href="#diagrams">section 6</a>; editable specs sit beside them at <code>docs/diagrams/*.json</code>.</p>
+Interactive system diagrams are linked in <a href="#diagrams">section 6</a>. For coding: <a href="schema.sql"><code>docs/schema.sql</code></a> (full draft DDL incl. the RAG layer) and <a href="SETUP.md"><code>docs/SETUP.md</code></a> (credentials + environment).</p>
 </div>
 
 <!-- ================= 1 PROBLEM ================= -->
@@ -201,6 +201,7 @@ Interactive system diagrams are linked in <a href="#diagrams">section 6</a>; edi
   <li><b>How it stays fresh:</b> pgai's vectorizer watches the <code>Document</code> table; new or changed rows are re-chunked and re-embedded automatically. No pipeline code to write or babysit.</li>
   <li><b>How it stays honest:</b> every chunk row keeps a foreign key to its source record. A retrieved fact that cannot cite its source is discarded before it reaches a draft.</li>
   <li><b>Reranking:</b> one API call (Cohere or Voyage) over the top 50 hybrid hits, added only when retrieval quality demands it.</li>
+  <li><b>Concrete implementation:</b> the chunk table, HNSW + GIN indexes, the pgai vectorizer declaration and the exact hybrid SQL query are written out in <a href="schema.sql"><code>docs/schema.sql</code></a>.</li>
 </ul>
 
 <h3>2.2 The levers that actually fix the problem</h3>
@@ -507,7 +508,7 @@ Interactive system diagrams are linked in <a href="#diagrams">section 6</a>; edi
 <!-- ================= 7 DATA ================= -->
 <h2 id="data"><span class="num">8</span>Data model</h2>
 
-<p>Fourteen entities for v1 (the PRD lists 23; the rest arrive with the features that need them). Every tenant-scoped table carries <code>tenant_id</code>, enforced by a central query layer, with row-level security as belt and braces.</p>
+<p>Full draft DDL: <a href="schema.sql"><code>docs/schema.sql</code></a>. Fourteen entities for v1 (the PRD lists 23; the rest arrive with the features that need them). Every tenant-scoped table carries <code>tenant_id</code>, enforced by a central query layer, with row-level security as belt and braces.</p>
 
 <svg viewBox="0 0 960 300" role="img" aria-label="Entity relationships">
   <g font-size="12.5" text-anchor="middle">

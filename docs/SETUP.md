@@ -1,0 +1,49 @@
+# Dev setup: prerequisites and credentials
+
+Everything a developer needs in hand before writing code. Gathering the
+external credentials is the long pole; start these on day one.
+
+## Accounts and credentials
+
+| What | Where | Notes |
+|---|---|---|
+| QuickBooks developer app | developer.intuit.com | OAuth2 client id + secret. Create a **sandbox company** and seed it with test customers/invoices/payments. Production keys require Intuit app review; start it early. |
+| Google Cloud project | console.cloud.google.com | Enable Gmail API. OAuth consent screen + client id/secret with scopes `gmail.readonly`, `gmail.send`, `gmail.modify`. A dedicated test Google account plays the tenant mailbox. |
+| LLM provider key | Anthropic (default) | Behind the provider abstraction; one env var swaps provider/model. |
+| Embedding provider key | OpenAI (default for pgai) | Used only by the pgai vectorizer; swappable in the vectorizer declaration. |
+| Rerank key (later) | Cohere or Voyage | Not needed for v1 start; the hybrid query ships without it. |
+
+## Local stack
+
+- Python 3.12+, uv (backend)
+- Node 20+, pnpm (frontend)
+- PostgreSQL 16 with extensions:
+  - `pgvector` (`create extension vector`)
+  - `pgai` (Timescale; easiest via the `timescale/timescaledb-ha` Docker image or `pgai` pip installer) plus its vectorizer worker
+- Apply `docs/schema.sql`, then run the vectorizer declaration in its comments
+
+## Environment variables (planned)
+
+```
+DATABASE_URL=
+QBO_CLIENT_ID=            QBO_CLIENT_SECRET=        QBO_ENVIRONMENT=sandbox
+GOOGLE_CLIENT_ID=         GOOGLE_CLIENT_SECRET=
+ANTHROPIC_API_KEY=        LLM_MODEL_DIAGNOSIS=      LLM_MODEL_CLASSIFY=
+OPENAI_API_KEY=           # embeddings via pgai
+APP_ENCRYPTION_KEY=       # OAuth token encryption at rest
+```
+
+Secrets live in a secrets manager in deployed environments; `.env` is
+local-only and git-ignored.
+
+## Definition of "environment ready"
+
+1. `schema.sql` applied; vectorizer created; inserting a row into
+   `documents` produces rows in `document_chunks` automatically.
+2. QBO sandbox OAuth completes and a sync pulls its invoices into `invoices`.
+3. Gmail OAuth completes; the app can send an email from the test mailbox
+   and read the reply thread.
+4. The hybrid retrieval query in `schema.sql` returns chunks for a seeded
+   contract PDF, scoped to the right tenant.
+
+When all four pass, week 1 of the roadmap starts for real.
