@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ledgercross AI: Documentation Hub</title>
+<style>
+  :root{--bg:#000;--fg:#fff;--dim:#9a9a9a;--line:#2a2a2a;--panel:#0d0d0d;--in:#4ade80;--warn:#fbbf24;--info:#60a5fa;--vio:#c084fc}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  main{max-width:900px;margin:0 auto;padding:32px 18px 80px}
+  h1{font-size:24px;margin:0 0 4px}
+  h2{font-size:17px;margin:38px 0 8px;padding-top:16px;border-top:1px solid var(--line)}
+  p{margin:8px 0;max-width:78ch}
+  .dim{color:var(--dim)}
+  .tag{display:inline-block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;padding:1px 8px;border:1px solid var(--line);border-radius:3px;color:var(--dim);margin-right:6px}
+  table{border-collapse:collapse;width:100%;margin:10px 0;font-size:14px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--dim);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+  a{color:var(--fg);text-decoration:none;border-bottom:1px solid #3a3a3a}
+  a:hover{border-bottom-color:#fff}
+  code{background:#161616;border:1px solid var(--line);border-radius:3px;padding:1px 5px;font-size:13px}
+  .in{color:var(--in)} .warn{color:var(--warn)} .info{color:var(--info)}
+  .badge{font-size:11px;padding:1px 7px;border-radius:3px;border:1px solid var(--line);color:var(--dim)}
+</style>
+</head>
+<body>
+<main>
+
+<h1>Ledgercross AI: Documentation Hub</h1>
+<p class="dim">Every document produced in the pre-code phase, in reading order. Hosted links open anywhere; repo files are interactive pages that open from the project checkout.</p>
+<span class="tag">index</span><span class="tag">pre-code phase</span>
+
+<h2>Start here</h2>
+<table>
+<tr><th>Document</th><th>What it is</th><th>Link</th></tr>
+<tr>
+  <td><b class="in">AI Cash Recovery: Planning Pack</b></td>
+  <td>The build document. Problem, solution approach, RAG design (pgvector + pgai), five system views, data model, API, state machine, approval policy, security, eval plan, 8-week roadmap, risks, acceptance criteria.</td>
+  <td><a href="https://pp.tuiber.com/lwhkqqs4os1p">pp.tuiber.com/lwhkqqs4os1p</a></td>
+</tr>
+</table>
+
+<h2>Product briefs</h2>
+<table>
+<tr><th>Document</th><th>What it is</th><th>Link</th></tr>
+<tr>
+  <td><b class="in">Cash Recovery brief</b></td>
+  <td>Standalone read of the Cash Recovery PRD: the problem it solves, where the PRD overreaches, our leaner plan, risks, cut list.</td>
+  <td><a href="https://pp.tuiber.com/gv62d3zyyt8q">pp.tuiber.com/gv62d3zyyt8q</a></td>
+</tr>
+<tr>
+  <td><b class="warn">Procurement Negotiator brief</b></td>
+  <td>Standalone read of the Procurement PRD: quote-inbox wedge, value ladder, savings honesty, risks, cut list.</td>
+  <td><a href="https://pp.tuiber.com/2uynjiahbq1e">pp.tuiber.com/2uynjiahbq1e</a></td>
+</tr>
+<tr>
+  <td><b class="info">Two PRDs, one machine</b></td>
+  <td>Combined overview: both products as the same engine pointed in opposite money directions, and why to sequence them.</td>
+  <td><a href="https://pp.tuiber.com/lgzzc8lzg8e1">pp.tuiber.com/lgzzc8lzg8e1</a></td>
+</tr>
+</table>
+
+<h2>Interactive system diagrams</h2>
+<p class="dim">Archify pages with pan/zoom, focus views, search, theme switching and PNG/SVG export. They exceed hosted size limits, so they live in the repo: open them from a checkout of <code>ai-cash-recovery</code>. Static summaries of all five are embedded in the Planning Pack, section 6.</p>
+<table>
+<tr><th>View</th><th>Answers</th><th>Repo file</th></tr>
+<tr><td><b>Architecture</b></td><td>Components, services, storage, the tenant boundary</td><td><code>docs/diagrams/architecture.html</code></td></tr>
+<tr><td><b>Workflow</b></td><td>The collection process, its human gate, exception exits</td><td><code>docs/diagrams/workflow.html</code></td></tr>
+<tr><td><b>Sequence</b></td><td>One case end to end as a call trace</td><td><code>docs/diagrams/sequence.html</code></td></tr>
+<tr><td><b>Data Flow</b></td><td>Pipelines, lineage, trust boundaries, consumers</td><td><code>docs/diagrams/dataflow.html</code></td></tr>
+<tr><td><b>Lifecycle</b></td><td>Case states, waits, retries, terminal outcomes</td><td><code>docs/diagrams/lifecycle.html</code></td></tr>
+</table>
+<p class="dim">Diagram sources (editable JSON specs) sit next to each page: <code>docs/diagrams/*.json</code>.</p>
+
+<h2>Reading order for a new developer</h2>
+<table>
+<tr><th>#</th><th>Read</th><th>To understand</th></tr>
+<tr><td>1</td><td>Planning Pack, sections 1-2</td><td>The problem and the four moves that solve it</td></tr>
+<tr><td>2</td><td>Planning Pack, sections 5-6</td><td>What v1 builds and how the system fits together</td></tr>
+<tr><td>3</td><td>Interactive diagrams (workflow, lifecycle)</td><td>The process and state machine you will implement</td></tr>
+<tr><td>4</td><td>Planning Pack, sections 8-12</td><td>Data model, API, policy and security contracts</td></tr>
+<tr><td>5</td><td>Planning Pack, sections 14-17</td><td>The eval gates, the plan, and what "done" means</td></tr>
+<tr><td>6</td><td>Product briefs</td><td>Context: what the client PRDs asked for and why we deviate</td></tr>
+</table>
+
+</main>
+</body>
+</html>
