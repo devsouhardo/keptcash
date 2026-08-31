@@ -44,7 +44,8 @@ scripts/    dev-local.sh — one-command local stack (mac + linux).
 | Credentials, env vars, prerequisites (mac + linux) | `docs/SETUP.md` |
 | Test strategy, layers, TDD workflow, e2e creds | `docs/TESTING.md` |
 | How to verify your work before shipping | `docs/VERIFICATION.md` |
-| Run the stack | `scripts/dev-local.sh up` (see `docs/SETUP.md`) |
+| Run the stack | `scripts/dev-local.sh up` (new machine: `... doctor` first) |
+| The quality gate (what CI runs) | `scripts/checks.sh` |
 
 ## Conventions
 

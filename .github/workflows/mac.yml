@@ -1,0 +1,44 @@
+# Proves the harness on real Apple-silicon hardware so a mac break is caught by
+# CI, not by a teammate. GitHub mac runners have no Docker, so db-attached paths
+# (Postgres, e2e run) are covered by the Linux CI; this job proves everything
+# else: bash-3.2 script compatibility, toolchain installs, tests without a db,
+# typecheck + production build, and the Playwright mac browser download.
+name: mac
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1" # weekly, catches toolchain drift even when the repo is quiet
+  workflow_dispatch:
+
+jobs:
+  mac:
+    runs-on: macos-15 # arm64 (M-series)
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scripts parse under Apple's stock bash 3.2
+        run: |
+          /bin/bash --version | head -1
+          /bin/bash -n scripts/dev-local.sh
+          /bin/bash -n scripts/checks.sh
+      - name: dev-local doctor + status run on mac (docker absent is expected here)
+        run: |
+          /bin/bash scripts/dev-local.sh doctor || true
+          /bin/bash scripts/dev-local.sh status || true
+      - uses: astral-sh/setup-uv@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Backend on mac — deps, lint, tests (db-less paths)
+        run: |
+          cd backend && uv sync && uv run ruff check . && uv run pytest
+      - name: Frontend on mac — deps, typecheck, production build
+        run: |
+          cd frontend && pnpm install --frozen-lockfile && pnpm typecheck && pnpm build
+      - name: E2E toolchain on mac — deps, typecheck, chromium download
+        run: |
+          cd e2e && pnpm install --frozen-lockfile && pnpm exec tsc --noEmit && pnpm exec playwright install chromium

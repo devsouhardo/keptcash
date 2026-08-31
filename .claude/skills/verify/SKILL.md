@@ -75,9 +75,7 @@ TASK: works | broken
 
 ## 3. Regression sweep — you run the codified checks; fix red directly
 ```
-cd backend  && uv run ruff check . && uv run pytest
-cd frontend && pnpm typecheck && pnpm build
-cd e2e      && pnpm test
+scripts/checks.sh   # the canonical gate: ruff+pytest, tsc+build, e2e (stack up)
 ```
 Triage failures (real-bug vs stale-test); never weaken an assertion to go green.
 If a fix here changes task behavior, re-verify (step 2).

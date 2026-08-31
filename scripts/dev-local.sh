@@ -114,7 +114,12 @@ cmd_doctor() {
     fi
   done
   [ -f "$ROOT/.env" ] || warn ".env missing — cp .env.example .env (fine for a first look; needed for creds)"
-  [ "$fail" -eq 0 ] && ok "environment looks ready: scripts/dev-local.sh install && scripts/dev-local.sh up" || warn "fix the items above, then re-run doctor"
+  if [ "$fail" -eq 0 ]; then
+    ok "environment looks ready: scripts/dev-local.sh install && scripts/dev-local.sh up"
+  else
+    warn "fix the items above, then re-run doctor"
+  fi
+  return "$fail"
 }
 
 cmd_install() {
