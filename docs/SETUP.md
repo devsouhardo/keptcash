@@ -12,6 +12,9 @@ external credentials is the long pole; start these on day one.
 | uv | `brew install uv` | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
 | pnpm | `brew install pnpm` | `corepack enable pnpm` |
 
+First, on any new machine: `scripts/dev-local.sh doctor` — verifies every tool,
+version, and the Docker architecture, with a fix hint per miss.
+
 Then: `scripts/dev-local.sh install` (installs backend, frontend, e2e deps and
 the Playwright chromium build — native on Apple silicon), `cp .env.example .env`,
 fill credentials, `scripts/dev-local.sh up`. Postgres runs in Docker on host

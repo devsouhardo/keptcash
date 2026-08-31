@@ -11,6 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+      - run: bash -n scripts/dev-local.sh
       - run: uv sync
         working-directory: backend
       - run: uv run ruff check .

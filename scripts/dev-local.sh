@@ -4,6 +4,7 @@
 # Works on macOS (bash 3.2) and Linux.
 #
 # Usage:
+#   scripts/dev-local.sh doctor        # check tools/versions/arch, with fix hints (run this first on a new machine)
 #   scripts/dev-local.sh install       # first-run: install all deps (backend, frontend, e2e)
 #   scripts/dev-local.sh up            # start Postgres + api + web (idempotent)
 #   scripts/dev-local.sh down          # stop the dev servers (leaves Postgres running)
@@ -86,6 +87,36 @@ port_check() {
   done
 }
 
+cmd_doctor() {
+  fail=0
+  chk() { # chk <label> <ok:0|1> <hint>
+    if [ "$2" -eq 0 ]; then ok "$1"; else warn "$1 — $3"; fail=1; fi
+  }
+  command -v tmux >/dev/null 2>&1;   chk "tmux" $? "brew install tmux (mac) / your package manager (linux)"
+  command -v docker >/dev/null 2>&1; chk "docker CLI" $? "install Docker Desktop or OrbStack (mac) / docker (linux)"
+  docker info >/dev/null 2>&1;       chk "docker daemon running" $? "start Docker Desktop / OrbStack"
+  command -v uv >/dev/null 2>&1;     chk "uv" $? "brew install uv, or: curl -LsSf https://astral.sh/uv/install.sh | sh"
+  command -v pnpm >/dev/null 2>&1;   chk "pnpm" $? "brew install pnpm, or: corepack enable pnpm"
+  if command -v node >/dev/null 2>&1; then
+    nmaj=$(node -e 'console.log(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)
+    [ "$nmaj" -ge 20 ]; chk "node >= 20 (found $(node --version 2>/dev/null))" $? "install Node 20+ (brew install node)"
+  else
+    chk "node" 1 "install Node 20+ (pnpm needs it)"
+  fi
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    arch=$(docker info --format '{{.Architecture}}' 2>/dev/null || echo unknown)
+    say "  docker arch: $arch (pgvector image is multi-arch: native on Apple silicon and x86)"
+  fi
+  for p in "$DB_PORT postgres(:5433 mapped)" "$API_PORT api" "$WEB_PORT web"; do
+    pt="${p%% *}"
+    if port_up "$pt" && ! tmux has-session -t "$SESSION" 2>/dev/null; then
+      warn "port $pt already in use by something outside this stack — check: lsof -i :$pt"
+    fi
+  done
+  [ -f "$ROOT/.env" ] || warn ".env missing — cp .env.example .env (fine for a first look; needed for creds)"
+  [ "$fail" -eq 0 ] && ok "environment looks ready: scripts/dev-local.sh install && scripts/dev-local.sh up" || warn "fix the items above, then re-run doctor"
+}
+
 cmd_install() {
   command -v uv >/dev/null 2>&1 || die "uv not found (brew install uv)"
   command -v pnpm >/dev/null 2>&1 || die "pnpm not found (brew install pnpm)"
@@ -140,6 +171,7 @@ cmd_db_reset() {
 }
 
 case "${1:-up}" in
+  doctor)   cmd_doctor ;;
   install)  cmd_install ;;
   up)       cmd_up ;;
   down)     cmd_down "${2:-}" ;;
