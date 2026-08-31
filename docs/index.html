@@ -600,7 +600,8 @@ Interactive system diagrams are linked in <a href="#diagrams">section 6</a>. For
 <tr><td>Cloudflare</td><td>DNS, TLS, WAF; R2 for attachments + nightly db backups</td><td>Free plan; R2 pay-per-GB (zero egress fees)</td></tr>
 <tr><td>Sentry</td><td>Error tracking</td><td>Free tier covers the pilot</td></tr>
 <tr><td>Resend (or SMTP)</td><td>App transactional mail (password reset, approval notifications) — never collection emails</td><td>Free tier covers the pilot</td></tr>
-<tr><td rowspan="6">Dev machine</td><td>uv + Python 3.12+</td><td>Backend deps, venvs, running the api/worker/tests</td><td>Free, open source</td></tr>
+<tr><td rowspan="7">Dev machine</td><td>Doppler CLI</td><td>Secrets manager — project <code>keptcash</code> (dev/stg/prd configs); dev scripts run everything through <code>doppler run</code>; .env is the no-doppler fallback</td><td>Free Developer plan for the pilot; Team plan paid if RBAC on secrets is needed</td></tr>
+<tr><td>uv + Python 3.12+</td><td>Backend deps, venvs, running the api/worker/tests</td><td>Free, open source</td></tr>
 <tr><td>pnpm + Node 20+</td><td>Frontend + e2e deps and builds</td><td>Free, open source</td></tr>
 <tr><td>Docker (Desktop / OrbStack on mac)</td><td>Local Postgres+pgvector (port 5433)</td><td>Docker Desktop free for small business; OrbStack paid for commercial use — either works</td></tr>
 <tr><td>tmux</td><td><code>scripts/dev-local.sh</code> runs each dev server in a window</td><td>Free</td></tr>

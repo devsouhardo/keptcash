@@ -26,9 +26,16 @@ DB_PORT=5433
 API_PORT=8000
 WEB_PORT=3000
 
+# Secrets come from Doppler (project keptcash) when the CLI is set up;
+# plain env/.env is the fallback so a machine without doppler still works.
+RUN=""
+if command -v doppler >/dev/null 2>&1 && [ -n "$(cd "$ROOT" && doppler configure get project --plain 2>/dev/null)" ]; then
+  RUN="doppler run -- "
+fi
+
 SERVERS=(
-  "api|cd backend && DATABASE_URL=\${DATABASE_URL:-postgresql://app:app@localhost:5433/cashrecovery} uv run uvicorn app.main:app --reload --port 8000"
-  "web|cd frontend && pnpm dev"
+  "api|cd backend && DATABASE_URL=\${DATABASE_URL:-postgresql://app:app@localhost:5433/cashrecovery} ${RUN}uv run uvicorn app.main:app --reload --port 8000"
+  "web|cd frontend && ${RUN}pnpm dev"
 )
 
 INFRA_PORTS=(
@@ -106,6 +113,15 @@ cmd_doctor() {
   if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     arch=$(docker info --format '{{.Architecture}}' 2>/dev/null || echo unknown)
     say "  docker arch: $arch (pgvector image is multi-arch: native on Apple silicon and x86)"
+  fi
+  if command -v doppler >/dev/null 2>&1; then
+    if [ -n "$(cd "$ROOT" && doppler configure get project --plain 2>/dev/null)" ]; then
+      ok "doppler (secrets from project keptcash)"
+    else
+      warn "doppler installed but not set up here — run: doppler login && doppler setup --no-interactive"
+    fi
+  else
+    warn "doppler CLI missing — brew install dopplerhq/cli/doppler (mac); secrets fall back to .env"
   fi
   for p in "$DB_PORT postgres(:5433 mapped)" "$API_PORT api" "$WEB_PORT web"; do
     pt="${p%% *}"

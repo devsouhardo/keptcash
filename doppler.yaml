@@ -1,0 +1,4 @@
+# Doppler repo setup — teammates run: doppler login && doppler setup --no-interactive
+setup:
+  - project: keptcash
+    config: dev

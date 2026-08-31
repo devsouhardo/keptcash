@@ -27,7 +27,11 @@ echo "== frontend: typecheck + build =="
 
 if [ "$run_e2e" -eq 1 ]; then
   echo "== e2e (stack must be up: scripts/dev-local.sh up) =="
-  ( cd "$ROOT/e2e" && pnpm test )
+  RUN=""
+  if command -v doppler >/dev/null 2>&1 && [ -n "$(cd "$ROOT" && doppler configure get project --plain 2>/dev/null)" ]; then
+    RUN="doppler run -- "
+  fi
+  ( cd "$ROOT/e2e" && ${RUN}pnpm test )
 else
   echo "== e2e SKIPPED (--no-e2e) — run before any PR =="
 fi
