@@ -88,16 +88,22 @@ def _token(
     expires_at: datetime | None = None,
     azp: str | None = None,
     tampered: bool = False,
+    nested_org_claim: bool = False,
 ) -> str:
-    claims = {
+    claims: dict[str, object] = {
         "sub": clerk_user_id or fixture["clerk_user_id"],
-        "org_id": clerk_org_id or fixture["clerk_org_id"],
-        "org_role": "org:staff",
         "iss": issuer or fixture["issuer"],
         "exp": expires_at or datetime.now(UTC) + timedelta(minutes=5),
         "iat": datetime.now(UTC),
         "azp": azp or fixture["authorized_party"],
     }
+    if nested_org_claim:
+        # Clerk's real, current default session token nests org claims under a
+        # compact "o" object with an unprefixed role ("admin", not "org:admin").
+        claims["o"] = {"id": clerk_org_id or fixture["clerk_org_id"], "rol": "staff"}
+    else:
+        claims["org_id"] = clerk_org_id or fixture["clerk_org_id"]
+        claims["org_role"] = "org:staff"
     token = jwt.encode(
         claims,
         fixture["private_pem"],
@@ -193,6 +199,39 @@ def test_valid_clerk_session_provisions_mirror_once(
         ).fetchone()[0]
     assert mirror_count == 1
     assert audit_count == 1
+
+
+def test_valid_clerk_session_with_nested_org_claim(
+    monkeypatch: pytest.MonkeyPatch,
+    clerk_fixture: dict[str, object],
+    tenant_and_role: tuple[UUID, UUID],
+) -> None:
+    """Real Clerk session tokens nest org claims under "o": {"id", "rol"} with an
+    unprefixed role, not the flat org_id/org_role claims used elsewhere in this
+    file. A token shaped like Clerk's actual default output must still work."""
+
+    def fake_get(url: str, **kwargs: object) -> httpx.Response:
+        request = httpx.Request("GET", url)
+        if url == os.environ["CLERK_JWKS_URL"]:
+            return httpx.Response(200, json=clerk_fixture["jwks"], request=request)
+        return httpx.Response(
+            200,
+            json={
+                "id": clerk_fixture["clerk_user_id"],
+                "primary_email_address_id": "email_1",
+                "email_addresses": [{"id": "email_1", "email_address": clerk_fixture["email"]}],
+            },
+            request=request,
+        )
+
+    monkeypatch.setattr("app.auth.httpx.get", fake_get)
+    token = _token(clerk_fixture, nested_org_claim=True)
+
+    with TestClient(app) as client:
+        response = client.get("/me", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == 200
+    assert response.json()["tenant_id"] == str(tenant_and_role[0])
 
 
 @pytest.mark.parametrize(

@@ -188,13 +188,30 @@ def _verify_session_token(token: str) -> dict[str, Any]:
     if not isinstance(claims, dict):
         raise AuthenticationError("Invalid Clerk session claims")
     subject = claims.get("sub")
-    org_id = claims.get("org_id")
-    org_role = claims.get("org_role")
+    # Clerk's real, current default session token nests org claims under a compact
+    # "o": {"id", "rol"} object with an unprefixed role, rather than flat org_id/
+    # org_role claims. Prefer the nested shape; fall back to flat claims for any
+    # instance configured with a custom session token template that still emits them.
+    org_claim = claims.get("o")
+    if isinstance(org_claim, dict):
+        org_id = org_claim.get("id")
+        org_role_raw = org_claim.get("rol")
+        already_prefixed = isinstance(org_role_raw, str) and org_role_raw.startswith("org:")
+        org_role = (
+            org_role_raw
+            if not org_role_raw or already_prefixed
+            else f"org:{org_role_raw}"
+        )
+    else:
+        org_id = claims.get("org_id")
+        org_role = claims.get("org_role")
     azp = claims.get("azp")
     if not all(isinstance(value, str) and value for value in (subject, org_id, org_role, azp)):
         raise AuthenticationError("Missing required Clerk session claims")
     if azp.rstrip("/") not in _authorized_parties(issuer):
         raise AuthenticationError("Unauthorized Clerk session origin")
+    claims["org_id"] = org_id
+    claims["org_role"] = org_role
     return claims
 
 
