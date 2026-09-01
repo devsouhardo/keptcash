@@ -51,7 +51,9 @@ def clean_db():
 def test_fresh_db_creates_all_baseline_tables_and_migrations_table():
     applied = run(DATABASE_URL)
 
-    assert applied == ["0001_baseline"]
+    # Assert containment, not equality: real migration files accumulate as
+    # later issues land, and this test only cares that baseline applied.
+    assert "0001_baseline" in applied
     with psycopg.connect(DATABASE_URL) as conn:
         tables = _table_names(conn)
         assert "schema_migrations" in tables
@@ -89,7 +91,9 @@ def test_marks_baseline_applied_when_tables_exist_but_untracked():
 
     applied = run(DATABASE_URL)
 
-    assert applied == []
+    # Baseline itself is marked, not (re-)applied via a migration file; later
+    # real migration files, if any, still run normally.
+    assert "0001_baseline" not in applied
     with psycopg.connect(DATABASE_URL) as conn:
         rows = conn.execute("select name from schema_migrations").fetchall()
-        assert [r[0] for r in rows] == ["0001_baseline"]
+        assert "0001_baseline" in [r[0] for r in rows]
