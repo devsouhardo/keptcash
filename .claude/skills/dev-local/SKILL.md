@@ -9,7 +9,7 @@ One command runs everything: `scripts/dev-local.sh up`. Mac + Linux.
 
 | Service | Command (managed by the script) | Port |
 |---|---|---|
-| postgres | `docker compose up -d db` (pgvector, schema auto-applied on fresh volume) | 5433 |
+| postgres | `docker compose up -d db` (pgvector; `up` applies `backend/migrations/*.sql` via the migrator) | 5433 |
 | api | `uv run uvicorn app.main:app --reload` in `backend/` | 8000 |
 | web | `pnpm dev` in `frontend/` | 3000 |
 
@@ -21,4 +21,4 @@ Troubleshooting:
 - Port in use → `scripts/dev-local.sh status` shows which; a local Postgres on 5433 or stray `next dev` is the usual cause.
 - A window exited → `scripts/dev-local.sh logs <name>` shows why; `restart <name>` after fixing.
 - Postgres unhealthy → `docker compose logs db`; `db-reset` for a corrupted volume.
-- Schema changes don't auto-apply to an existing volume (initdb runs once) → `db-reset` or apply SQL manually.
+- New migration not applied → re-run `scripts/dev-local.sh up` (the migrator runs pending files in `backend/migrations/` every time, in order).

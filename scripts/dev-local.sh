@@ -13,7 +13,7 @@
 #   scripts/dev-local.sh logs <name>   # tail a window (api | web)
 #   scripts/dev-local.sh restart <name>
 #   scripts/dev-local.sh attach        # attach to the tmux session
-#   scripts/dev-local.sh db-reset      # DESTROYS local db volume, re-applies docs/schema.sql
+#   scripts/dev-local.sh db-reset      # DESTROYS local db volume; migrations re-apply on next 'up'
 #
 # Services: db (Postgres+pgvector, :5433) -> api (FastAPI, :8000) -> web (Next.js, :3000)
 #
@@ -74,6 +74,9 @@ ensure_infra() {
     sleep 1
   done
   ok "Postgres up on :$DB_PORT"
+  info "applying migrations..."
+  ( cd "$ROOT/backend" && DATABASE_URL="${DATABASE_URL:-postgresql://app:app@localhost:5433/keptcash}" ${RUN}uv run python -m app.migrate )
+  ok "migrations applied"
 }
 
 start_window() {  # idempotent: skip if the window already exists
@@ -184,11 +187,11 @@ cmd_down() {
   fi
 }
 cmd_db_reset() {
-  warn "This DESTROYS the local db volume and re-applies docs/schema.sql."
+  warn "This DESTROYS the local db volume. Migrations re-apply on the next 'up'."
   printf "Type 'reset' to continue: "; read -r ans
   [ "$ans" = "reset" ] || die "aborted"
   ( cd "$ROOT" && docker compose down -v && docker compose up -d db )
-  ok "fresh db starting; schema.sql applies via initdb"
+  ok "fresh db starting; run 'scripts/dev-local.sh up' to apply migrations"
 }
 
 case "${1:-up}" in

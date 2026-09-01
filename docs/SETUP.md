@@ -18,8 +18,10 @@ version, and the Docker architecture, with a fix hint per miss.
 Then: `scripts/dev-local.sh install` (installs backend, frontend, e2e deps and
 the Playwright chromium build — native on Apple silicon), `cp .env.example .env`,
 fill credentials, `scripts/dev-local.sh up`. Postgres runs in Docker on host
-port **5433** (avoids clashing with a locally installed Postgres) and applies
-`docs/schema.sql` automatically on first start; `db-reset` re-applies it.
+port **5433** (avoids clashing with a locally installed Postgres); `up` applies
+`backend/migrations/*.sql` in order via `backend/app/migrate.py` (source of
+truth for the schema — `docs/schema.sql` is the human-readable reference).
+`db-reset` destroys the volume; the next `up` re-applies every migration.
 
 ## Accounts and credentials
 
