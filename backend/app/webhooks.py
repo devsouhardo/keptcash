@@ -10,9 +10,9 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 import psycopg
 from fastapi import APIRouter, HTTPException, Request, Response
-from psycopg.types.json import Jsonb
 from svix.webhooks import Webhook, WebhookVerificationError
 
+from .audit import audit
 from .tenancy import admin_connection, tenant_connection
 
 router = APIRouter()
@@ -127,19 +127,15 @@ def _audit(
     after: Mapping[str, object],
 ) -> None:
     after_data = {"event_id": event_id, "event_type": event_type, **after}
-    conn.execute(
-        """
-        insert into audit_log
-          (tenant_id, actor_type, action, entity_type, entity_id, before, after)
-        values (%s, 'system', 'clerk_webhook', %s, %s, %s, %s)
-        """,
-        (
-            tenant_id,
-            entity_type,
-            entity_id,
-            Jsonb(dict(before)) if before is not None else None,
-            Jsonb(after_data),
-        ),
+    audit(
+        conn,
+        "system",
+        None,
+        "clerk_webhook",
+        entity_type,
+        entity_id,
+        before=before,
+        after=after_data,
     )
 
 

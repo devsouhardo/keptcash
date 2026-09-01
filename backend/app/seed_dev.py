@@ -9,6 +9,7 @@ from uuid import UUID
 
 import httpx
 
+from .audit import audit
 from .tenancy import admin_connection, tenant_connection
 
 DEV_ORGANIZATION_NAME = "Dev Tenant"
@@ -218,6 +219,16 @@ def _local_mirror(
                     """,
                     (email, role_id, tenant_id, clerk_user_id),
                 )
+
+        audit(
+            conn,
+            "system",
+            None,
+            "dev_seed",
+            "tenant",
+            tenant_id,
+            after={"clerk_org_id": clerk_org_id, "name": organization_name},
+        )
     return tenant_id
 
 

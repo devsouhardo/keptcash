@@ -105,9 +105,10 @@ def clerk_mirrors(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, object]
     with admin_connection() as conn:
         for user in users.values():
             conn.execute("delete from users where clerk_user_id = %s", (user["id"],))
-        conn.execute("delete from audit_log where tenant_id = %s", (tenant_id,))
         conn.execute("delete from roles where tenant_id = %s", (tenant_id,))
-        conn.execute("delete from tenants where id = %s", (tenant_id,))
+        # audit_log is append-only (issue #5); its rows FK-reference tenants,
+        # so the tenant row outlives the test too. Each test uses a fresh
+        # random tenant, so this is inert leftover data, not a correctness issue.
 
 
 def _as_user(mirrors: dict[str, object], role: str) -> CurrentUser:
@@ -269,9 +270,10 @@ def test_organization_created_seeds_tenant_and_role_mirrors(
             "select count(*) from audit_log where tenant_id = %s and action = 'clerk_webhook'",
             (tenant_row[0],),
         ).fetchone()[0]
-        conn.execute("delete from audit_log where tenant_id = %s", (tenant_row[0],))
         conn.execute("delete from roles where tenant_id = %s", (tenant_row[0],))
-        conn.execute("delete from tenants where id = %s", (tenant_row[0],))
+        # audit_log is append-only (issue #5); its rows FK-reference tenants,
+        # so the tenant row outlives the test too. Each test uses a fresh
+        # random tenant, so this is inert leftover data, not a correctness issue.
 
     assert tenant_row[1] == "New Test Tenant"
     assert roles == [("org:staff", 10), ("org:manager", 20), ("org:admin", 30)]
@@ -372,9 +374,10 @@ def test_dev_seed_reuses_local_mirrors(monkeypatch: pytest.MonkeyPatch) -> None:
             "select count(*) from users where tenant_id = %s", (first,)
         ).fetchone()[0]
         conn.execute("delete from users where tenant_id = %s", (first,))
-        conn.execute("delete from audit_log where tenant_id = %s", (first,))
         conn.execute("delete from roles where tenant_id = %s", (first,))
-        conn.execute("delete from tenants where id = %s", (first,))
+        # audit_log is append-only (issue #5); its rows FK-reference tenants,
+        # so the tenant row outlives the test too. Each test uses a fresh
+        # random tenant, so this is inert leftover data, not a correctness issue.
 
     assert first == second
     assert tenant_count == 1

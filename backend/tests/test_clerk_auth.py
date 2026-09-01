@@ -132,9 +132,10 @@ def tenant_and_role(clerk_fixture: dict[str, object]) -> tuple[UUID, UUID]:
 
     with admin_connection() as conn:
         conn.execute("delete from users where tenant_id = %s", (tenant_id,))
-        conn.execute("delete from audit_log where tenant_id = %s", (tenant_id,))
         conn.execute("delete from roles where tenant_id = %s", (tenant_id,))
-        conn.execute("delete from tenants where id = %s", (tenant_id,))
+        # audit_log is append-only (issue #5); its rows FK-reference tenants,
+        # so the tenant row outlives the test too. Each test uses a fresh
+        # random tenant, so this is inert leftover data, not a correctness issue.
 
 
 def test_valid_clerk_session_provisions_mirror_once(
