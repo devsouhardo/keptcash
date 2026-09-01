@@ -2,8 +2,10 @@ from fastapi import Depends, FastAPI
 
 from .auth import CurrentUser, current_user
 from .db import db_ok
+from .webhooks import router as webhook_router
 
 app = FastAPI(title="Keptcash API")
+app.include_router(webhook_router)
 
 
 @app.get("/healthz")

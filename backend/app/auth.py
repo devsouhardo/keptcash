@@ -5,14 +5,14 @@ from __future__ import annotations
 import os
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
 import httpx
 import psycopg
-from fastapi import Cookie, Header, HTTPException, Request
+from fastapi import Cookie, Depends, Header, HTTPException, Request
 from jose import JWTError, jwt
 from psycopg.types.json import Jsonb
 
@@ -349,3 +349,32 @@ def current_user(
         raise _unauthorized() from exc
     request.state.tenant_id = user.tenant_id
     return user
+
+
+ROLE_RANKS = {"staff": 10, "manager": 20, "admin": 30}
+
+
+def require_role(required_role: str) -> Callable[..., CurrentUser]:
+    """Return a dependency that requires the user's mirrored minimum role."""
+
+    role_name = required_role.removeprefix("org:")
+    required_rank = ROLE_RANKS.get(role_name)
+    if required_rank is None:
+        raise ValueError(f"Unknown role: {required_role}")
+
+    def role_dependency(user: CurrentUser = Depends(current_user)) -> CurrentUser:  # noqa: B008
+        with tenant_connection(user.tenant_id) as conn:
+            row = conn.execute(
+                """
+                select r.rank
+                from users u
+                join roles r on r.id = u.role_id and r.tenant_id = u.tenant_id
+                where u.tenant_id = %s and u.id = %s
+                """,
+                (user.tenant_id, user.id),
+            ).fetchone()
+        if row is None or row[0] < required_rank:
+            raise HTTPException(status_code=403, detail="Forbidden")
+        return user
+
+    return role_dependency
