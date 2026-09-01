@@ -53,18 +53,19 @@ jobs:
         run: |
           cd backend && uv sync
           DATABASE_URL=postgresql://app:app@127.0.0.1:5433/keptcash uv run uvicorn app.main:app --port 8000 &
+        env:
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          CLERK_FRONTEND_API_URL: ${{ secrets.CLERK_FRONTEND_API_URL }}
+          CLERK_AUTHORIZED_PARTIES: ${{ secrets.CLERK_AUTHORIZED_PARTIES }}
       - name: Start web
         run: |
           cd frontend && pnpm install && pnpm build
           pnpm start &
+        env:
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
       - name: Install e2e deps
         run: cd e2e && pnpm install && pnpm exec playwright install --with-deps chromium
-      - name: Diagnose stack state
-        run: |
-          echo "--- ps ---"; ps aux | grep -E 'uvicorn|next-server|node' | grep -v grep
-          echo "--- ss ---"; ss -tlnp || netstat -tlnp
-          echo "--- curl -v api (max 5s) ---"; curl -v --max-time 5 http://127.0.0.1:8000/healthz || true
-          echo "--- curl -v web (max 5s) ---"; curl -v --max-time 5 http://127.0.0.1:3000 || true
       - name: Wait for stack
         run: |
           timeout 60 bash -c 'until curl -sf http://127.0.0.1:8000/healthz; do sleep 1; done'
@@ -75,6 +76,8 @@ jobs:
           QBO_ENVIRONMENT: sandbox
           E2E_QBO_SANDBOX_REALM_ID: ${{ secrets.E2E_QBO_SANDBOX_REALM_ID }}
           E2E_GMAIL_TEST_ADDRESS: ${{ secrets.E2E_GMAIL_TEST_ADDRESS }}
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
       - name: Upload report on failure
         if: failure()
         uses: actions/upload-artifact@v4
