@@ -52,7 +52,7 @@ jobs:
       - name: Start api
         run: |
           cd backend && uv sync
-          DATABASE_URL=postgresql://app:app@localhost:5433/keptcash uv run uvicorn app.main:app --port 8000 &
+          DATABASE_URL=postgresql://app:app@127.0.0.1:5433/keptcash uv run uvicorn app.main:app --port 8000 &
       - name: Start web
         run: |
           cd frontend && pnpm install && pnpm build
