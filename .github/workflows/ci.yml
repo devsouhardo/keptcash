@@ -52,6 +52,7 @@ jobs:
       - name: Start api
         run: |
           cd backend && uv sync
+          DATABASE_URL=postgresql://app:app@127.0.0.1:5433/keptcash uv run python -m app.migrate
           DATABASE_URL=postgresql://app:app@127.0.0.1:5433/keptcash uv run uvicorn app.main:app --port 8000 &
         env:
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
@@ -70,6 +71,12 @@ jobs:
         run: |
           timeout 60 bash -c 'until curl -sf http://127.0.0.1:8000/healthz; do sleep 1; done'
           timeout 60 bash -c 'until curl -sf http://127.0.0.1:3000; do sleep 1; done'
+      - name: Seed dev data
+        run: cd backend && uv run python -m app.seed_dev
+        env:
+          DATABASE_URL: postgresql://app:app@127.0.0.1:5433/keptcash
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          SEED_ADMIN_PASSWORD: ${{ secrets.SEED_ADMIN_PASSWORD }}
       - name: Run e2e
         run: cd e2e && pnpm test
         env:
@@ -78,6 +85,7 @@ jobs:
           E2E_GMAIL_TEST_ADDRESS: ${{ secrets.E2E_GMAIL_TEST_ADDRESS }}
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          SEED_ADMIN_PASSWORD: ${{ secrets.SEED_ADMIN_PASSWORD }}
       - name: Upload report on failure
         if: failure()
         uses: actions/upload-artifact@v4
