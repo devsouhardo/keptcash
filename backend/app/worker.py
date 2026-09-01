@@ -1,0 +1,107 @@
+"""Polling engine worker and the registries jobs plug into."""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+import psycopg
+
+from .queue import Job, claim_one, enqueue, mark_done, retry_or_fail
+from .tenancy import admin_connection, tenant_connection
+
+logger = logging.getLogger(__name__)
+
+Handler = Callable[[psycopg.Connection[Any], Job], None]
+HANDLERS: dict[str, Handler] = {}
+RECURRING: dict[str, timedelta] = {}
+POLL_INTERVAL = timedelta(seconds=5)
+
+# ponytail: one polling worker is the current ceiling; more workers can be
+# added without coordination because SKIP LOCKED makes claims independent.
+
+
+def tenant_ids() -> list[UUID]:
+    """List tenant identities before entering one scoped connection per tenant."""
+
+    with admin_connection() as conn:
+        rows = conn.execute("select id from tenants order by id").fetchall()
+    return [row[0] for row in rows]
+
+
+def process_one(
+    conn: psycopg.Connection[Any], handlers: dict[str, Handler] | None = None
+) -> bool:
+    """Claim and run one job, returning whether work was found."""
+
+    job = claim_one(conn)
+    if job is None:
+        return False
+
+    registry = HANDLERS if handlers is None else handlers
+    handler = registry.get(job.kind)
+    try:
+        if handler is None:
+            raise LookupError(f"no handler registered for job kind {job.kind}")
+        handler(conn, job)
+    except Exception as error:
+        # Handler failures become queue state, never worker process failures.
+        logger.exception("job %s (%s) failed", job.id, job.kind)
+        retry_or_fail(conn, job, error)
+    else:
+        mark_done(conn, job.id)
+    return True
+
+
+def schedule_tick(conn: psycopg.Connection[Any], tenant_id: UUID) -> int:
+    """Ensure each recurring kind has at most one active scheduled job."""
+
+    scheduled = 0
+    now = datetime.now(UTC)
+    for kind, interval in RECURRING.items():
+        active = conn.execute(
+            """
+            select id
+            from jobs
+            where kind = %s and status in ('queued', 'running')
+            order by run_at desc, id desc
+            limit 1
+            """,
+            (kind,),
+        ).fetchone()
+        if active is None:
+            enqueue(conn, kind, {}, tenant_id, run_at=now + interval)
+            scheduled += 1
+    return scheduled
+
+
+def run_once() -> int:
+    """Run one polling pass across all tenants and their recurring schedules."""
+
+    processed = 0
+    for tenant_id in tenant_ids():
+        with tenant_connection(tenant_id) as conn:
+            if process_one(conn):
+                processed += 1
+            schedule_tick(conn, tenant_id)
+    return processed
+
+
+def run_forever(poll_interval: timedelta = POLL_INTERVAL) -> None:
+    """Poll until interrupted, keeping each pass independently transactional."""
+
+    while True:
+        run_once()
+        time.sleep(poll_interval.total_seconds())
+
+
+def main() -> None:
+    run_forever()
+
+
+if __name__ == "__main__":
+    main()

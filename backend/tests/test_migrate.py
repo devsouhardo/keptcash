@@ -9,8 +9,9 @@ from app.migrate import run
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://app:app@localhost:5433/keptcash")
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 
-# Every table docs/schema.sql (== backend/migrations/0001_baseline.sql) defines.
-BASELINE_TABLE_COUNT = 24
+# Tables created by the baseline migration plus every non-baseline migration
+# that adds a table (currently: 0004_jobs.sql's `jobs`).
+BASELINE_TABLE_COUNT = 25
 
 
 def _db_reachable() -> bool:

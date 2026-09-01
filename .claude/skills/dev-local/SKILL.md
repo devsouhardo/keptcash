@@ -12,6 +12,7 @@ One command runs everything: `scripts/dev-local.sh up`. Mac + Linux.
 | postgres | `docker compose up -d db` (pgvector; `up` applies `backend/migrations/*.sql` via the migrator) | 5433 |
 | api | `uv run uvicorn app.main:app --reload` in `backend/` | 8000 |
 | web | `pnpm dev` in `frontend/` | 3000 |
+| worker | `uv run python -m app.worker` in `backend/` | — |
 
 Prerequisites: docker (Desktop/OrbStack on mac), tmux, uv, pnpm, doppler (secrets: `doppler login && doppler setup --no-interactive`, project `keptcash`; servers auto-run through `doppler run`, `.env` is the fallback). New machine: `scripts/dev-local.sh doctor` (checks tools/versions/arch with fix hints), then `scripts/dev-local.sh install`.
 

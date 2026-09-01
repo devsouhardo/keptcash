@@ -10,12 +10,12 @@
 #   scripts/dev-local.sh down          # stop the dev servers (leaves Postgres running)
 #   scripts/dev-local.sh down --all    # also stop Postgres
 #   scripts/dev-local.sh status        # window list + port check
-#   scripts/dev-local.sh logs <name>   # tail a window (api | web)
+#   scripts/dev-local.sh logs <name>   # tail a window (api | web | worker)
 #   scripts/dev-local.sh restart <name>
 #   scripts/dev-local.sh attach        # attach to the tmux session
 #   scripts/dev-local.sh db-reset      # DESTROYS local db volume; migrations re-apply on next 'up'
 #
-# Services: db (Postgres+pgvector, :5433) -> api (FastAPI, :8000) -> web (Next.js, :3000)
+# Services: db (Postgres+pgvector, :5433) -> api (FastAPI, :8000) -> web (Next.js, :3000) + worker
 #
 set -euo pipefail
 
@@ -36,6 +36,7 @@ fi
 SERVERS=(
   "api|cd backend && DATABASE_URL=\${DATABASE_URL:-postgresql://app:app@localhost:5433/keptcash} ${RUN}uv run uvicorn app.main:app --reload --port 8000"
   "web|cd frontend && ${RUN}pnpm dev"
+  "worker|cd backend && DATABASE_URL=\${DATABASE_URL:-postgresql://app:app@localhost:5433/keptcash} ${RUN}uv run python -m app.worker"
 )
 
 INFRA_PORTS=(
@@ -161,7 +162,7 @@ cmd_up() {
   port_check
   echo
   say "  web http://localhost:$WEB_PORT   api http://localhost:$API_PORT/healthz   db localhost:$DB_PORT"
-  say "${c_dim}  Logs:   scripts/dev-local.sh logs api|web${c_reset}"
+  say "${c_dim}  Logs:   scripts/dev-local.sh logs api|web|worker${c_reset}"
   say "${c_dim}  Attach: scripts/dev-local.sh attach   (Ctrl-b d to detach)${c_reset}"
   say "${c_dim}  Stop:   scripts/dev-local.sh down${c_reset}"
 }
@@ -174,9 +175,9 @@ cmd_status() {
   echo; port_check
 }
 
-cmd_logs()    { tmux has-session -t "$SESSION" 2>/dev/null || die "session not running"; tmux capture-pane -p -S -400 -t "$SESSION:${1:?usage: logs <api|web>}"; }
+cmd_logs()    { tmux has-session -t "$SESSION" 2>/dev/null || die "session not running"; tmux capture-pane -p -S -400 -t "$SESSION:${1:?usage: logs <api|web|worker>}"; }
 cmd_restart() { tmux has-session -t "$SESSION" 2>/dev/null || die "session not running"
-  local n="${1:?usage: restart <api|web>}"; tmux kill-window -t "$SESSION:$n" 2>/dev/null || true
+  local n="${1:?usage: restart <api|web|worker>}"; tmux kill-window -t "$SESSION:$n" 2>/dev/null || true
   for s in "${SERVERS[@]}"; do [ "${s%%|*}" = "$n" ] && start_window "$n" "${s#*|}" && { ok "restarted $n"; return; }; done
   die "unknown window '$n'"; }
 cmd_attach()  { tmux has-session -t "$SESSION" 2>/dev/null || die "not running - start with: scripts/dev-local.sh up"; tmux attach -t "$SESSION"; }
