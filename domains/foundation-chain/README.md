@@ -15,15 +15,19 @@ dependency order, plus a Timeline entry here per issue shipped. Runs via Orca `/
 must exist on `main` before the next one branches.
 
 ## Current focus
-The full chain is done: #1 → #2 → #42 → #43 → #5 → #7 → #6 all merged to main
-(PRs #68, #69, #70, #71, #72, #73, #74). Issue #44 (QBO sync — customers + invoices) is now
-unblocked and is the natural next backlog item, but nothing has been dispatched for it yet.
+The 7-issue foundation chain is done (PRs #68-#74, merged). Issue #44 (QBO sync — customers +
+invoices, part 1 of #8) has been dispatched and PR #75 is open (draft, unmerged) — awaiting a
+merge decision. #8 itself is a tracking parent only ("do NOT implement as one PR"); it closes
+automatically once #44 and #45 both land. #45 is blocked-by #44 and stays queued until #44 merges.
 
 ## Backlog
-- [ ] #44 — QBO sync: customers + invoices (part 1 of #8) — now unblocked, not started
-- [ ] #45 — QBO payments sync + sync-health + manual trigger (part 2 of #8) — depends on #44
-- [ ] Consider wiring `qbo_sync` into the worker's `RECURRING` registry once #44 lands (issue #7
-      shipped the registry empty, by design — #44/#8 is meant to register into it)
+- [ ] #44 — QBO sync: customers + invoices (part 1 of #8) — PR #75 open (draft), local
+      verification green (7/7 new tests + 38/38 full backend suite against real Postgres, ruff
+      clean, no float() usage), live-sandbox acceptance criterion unmet (no Doppler/.env in this
+      environment, same gap as #6) — needs a human merge decision
+- [ ] #45 — QBO payments sync + sync-health + manual trigger (part 2 of #8) — blocked by #44,
+      do not dispatch until #44 is merged to main (its worker.py registration + qbo_sync.py must
+      exist on main first)
 
 ## Evidence & analysis
 [[ci-uv-cache-prune-flake]] — recurring CI flake pattern found while running this chain (not a
@@ -66,3 +70,16 @@ and the worker documented that honestly instead of faking it). Every PR was veri
 real migrated Postgres by the coordinator (not just CI, and not just the worker's self-report)
 before merging, and every commit/PR body was checked clean of AI-attribution footers. Issue #44
 is now unblocked.
+
+2026-09-01 | issue #44 — dispatched a Codex worker (run_c948a4682ea8, task_cd4c9ae41a38) for
+`qbo_sync.py` (customers + invoices upsert, exact-Decimal-cents, unseen-customer resolution,
+5-min recurring registration, 429 backoff via #7's retry machinery). Worker hit the same gap #6
+did — no Doppler/`.env`/QBO sandbox credentials in this environment — asked whether creds were
+available; told to prove everything reachable locally and open the PR honestly documenting the
+live-sandbox gap rather than fake it. Opened draft PR #75 (branch `feat/8a-sync-core`, not
+merged). Coordinator independently verified in a scratch worktree against the worker's own live
+`ai-cash-recovery-db-1` Postgres container on :5433: 7/7 new `test_qbo_sync.py` tests green, all
+38 backend tests green (no cross-issue scope conflicts this time), ruff clean, no `float(` in the
+diff, every tenant-scoped query correctly filtered, `on conflict (tenant_id, qbo_id)` upserts
+correct. PR body and commit message both clean of AI-attribution footers. Left unmerged pending
+a merge decision; #45 stays queued until #44 lands on main.
