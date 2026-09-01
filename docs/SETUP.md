@@ -67,11 +67,17 @@ GitHub Actions secrets (a Doppler service token can replace them later).
 DATABASE_URL=
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=   CLERK_SECRET_KEY=   CLERK_WEBHOOK_SECRET=
 QBO_CLIENT_ID=            QBO_CLIENT_SECRET=        QBO_ENVIRONMENT=sandbox
+QBO_REDIRECT_URI=http://localhost:8000/integrations/qbo/callback
+ALLOW_PRODUCTION_QBO=0    # production remains blocked unless explicitly set to 1
 GOOGLE_CLIENT_ID=         GOOGLE_CLIENT_SECRET=
 ANTHROPIC_API_KEY=        LLM_MODEL_DIAGNOSIS=      LLM_MODEL_CLASSIFY=
 OPENAI_API_KEY=           # embeddings via pgai
 APP_ENCRYPTION_KEY=       # OAuth token encryption at rest
 ```
+
+Register the exact value of `QBO_REDIRECT_URI` in the Intuit developer app's
+OAuth redirect URI allow-list. Keep it on the API origin (not the frontend);
+the local default is `http://localhost:8000/integrations/qbo/callback`.
 
 Secrets live in a secrets manager in deployed environments; `.env` is
 local-only and git-ignored.
