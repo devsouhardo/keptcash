@@ -18,13 +18,11 @@ dependency order, plus a Timeline entry here per issue shipped. Runs via Orca `/
 Clerk app shell to exist on `main` before it can build the login-spec/session helper against it.
 
 ## Current focus
-#11 shipped as draft PR #76 — real shell/sign-in code, independently verified, but blocked from
-going non-draft by a **Clerk Dashboard setting only the human user can change**: this instance
-requires `username` for user creation, which breaks `app.seed_dev` (HTTP 422
-`form_data_missing`) and therefore blocks the authenticated round-trip test. The sign-in
-screenshot also shows "Continue with Google" is enabled on this Clerk instance, which isn't in
-the planning-pack spec (email + password + TOTP only) — worth a deliberate decision, not left as
-an accident of Clerk's defaults. #4 stays queued until #11 is merged.
+#11 (PR #76) is **ready for review**, full authenticated round-trip proven for real (screenshot:
+`API connected · admin@dev.example.com · org:admin`). Getting there required clearing a chain of
+five separate blockers, only two of which were actually inside #11's scope. #4 can now be
+dispatched — #11's shell/middleware exists on `feat/11-shell` (not yet merged to `main`; PR is
+ready but unmerged pending review) and the Clerk environment is now genuinely working end to end.
 
 This loop exists because #44's (QBO sync) live-sandbox acceptance criterion needs a human to
 click "Connect QuickBooks" and complete Intuit's OAuth consent in a real browser session — which
@@ -33,18 +31,21 @@ set in Doppler this session, but the frontend had zero Clerk integration (no `@c
 dependency, no sign-in page) — that gap is what #11/#4 close.
 
 ## Backlog
-- [ ] **User action needed**: Clerk Dashboard -> User & Authentication -> Email, Phone, Username
-      -> make Username not required (only email should be required per the planning pack).
-      Decide whether to keep or disable "Continue with Google" while there, since it's currently
-      on by default and unspecified by the planning pack.
-- [ ] #11 — app shell, Clerk sign-in, navigation (parent #38) — draft PR #76 open, independently
-      verified (31/31 backend tests, frontend typecheck/build clean, zero `any`, real `/` ->
-      `/sign-in` redirect confirmed via curl + screenshot, no AI attribution). Blocked from
-      non-draft only by the Clerk dashboard setting above + #4's helper. No source changes
-      expected once unblocked — just re-verify and mark ready.
-- [ ] #4 — e2e Clerk login spec + session helper (`@clerk/testing`) — blocked by #11 merging,
-      not dispatched yet (implements the currently-stubbed `e2e/helpers/session.ts`, which
-      throws on purpose until this lands)
+- [x] Clerk Dashboard: Username not required, Organizations enabled, custom role keys
+      (`org:staff`/`org:manager`/`org:admin`) fixed, Device Trust disabled, Google sign-in
+      disabled — all done this session.
+- [x] `CLERK_FRONTEND_API_URL` / `CLERK_AUTHORIZED_PARTIES` set in Doppler (were never
+      configured; `backend/app/auth.py` hard-required the former with no documented default).
+- [ ] #11 — app shell, Clerk sign-in, navigation (parent #38) — **PR #76 ready for review**,
+      not yet merged. Full authenticated round-trip independently proven (real password sign-in,
+      dashboard renders, `API connected · admin@dev.example.com · org:admin`). Merge is a human
+      decision, not automatic per this repo's standing rule.
+- [ ] #4 — e2e Clerk login spec + session helper (`@clerk/testing`) — now unblocked to dispatch
+      once #11 merges (implements the currently-stubbed `e2e/helpers/session.ts`). Heads up for
+      whoever builds it: running the backend pytest suite against the shared local Postgres
+      wipes the `tenants`/`roles`/`users` mirror rows (some test teardown isn't tenant-scoped) —
+      re-run `app.seed_dev` after any pytest run and before driving the app manually, and design
+      #4's spec ordering so it doesn't run interleaved with backend test runs against the same DB.
 - [ ] Once #11 + #4 land: revisit [[project-ai-cash-recovery-foundation-chain]]'s #44 PR #75 —
       log in as the seeded dev admin, click "Connect QuickBooks," complete Intuit sandbox
       consent, and re-run the worker's live-sandbox verification to close its one open
@@ -70,5 +71,39 @@ Coordinator independently re-verified in a scratch worktree (same 31/31 tests, t
 zero `any`, curl-confirmed redirect, viewed the actual screenshot) before writing this entry —
 not just trusting the worker's self-report. Also noticed via the screenshot that "Continue with
 Google" is live on the Clerk instance, unspec'd by the planning pack — flagged for the user to
-decide on explicitly. Waiting on the user to flip the Clerk Dashboard username setting before
-#11 can go non-draft and #4 can be dispatched.
+decide on explicitly.
+
+2026-09-01 | full unblock — user fixed Username-required, then Clerk returned
+`organization_not_enabled_in_instance` (Organizations wasn't on at all); user enabled it,
+choosing "Membership required" per coordinator's read of `backend/app/auth.py` hard-requiring
+`org_id` in every session. User's first custom-role attempt produced wrong keys (`org:org_admin`
+instead of `org:admin` — typed the prefix into the Name field, which Clerk re-slugified); fixed
+after the coordinator listed the live `/v1/organization_roles` and pointed at the exact
+mismatch. `app.seed_dev` then ran clean end to end. Coordinator drove a real Playwright sign-in
+(borrowing `@clerk/testing`'s token helper transiently, never committed, since raw automation
+gets stuck on Clerk's bot-protection step) and hit a genuinely new wall: Clerk's "Device Trust"
+attack-protection feature (shipped Nov 2025) demanded an email code for the "new device" —
+undeliverable to `@dev.example.com`. Found the exact Dashboard toggle (Attack Protection ->
+Device Trust -> disable) via a web search rather than guessing, user disabled it, and the sign-in
+finally completed — but the dashboard then showed "API unavailable": the backend's
+authenticated-call criterion still wasn't proven.
+
+Root-caused that last piece directly: decoded the real session JWT and found Clerk's actual
+default token nests org claims as `"o": {"id", "rol"}` with an unprefixed role, not the flat
+`org_id`/`org_role` claims `backend/app/auth.py` (issue #42, already merged) expected — meaning
+**every authenticated request against a real Clerk instance had been silently 401ing since #42
+landed**, invisible until now because all existing tests mocked the old flat shape. Fixed with
+TDD (new test `test_valid_clerk_session_with_nested_org_claim` proven red then green) and pushed
+directly to main (commit 49991f8, 32/32 tests). One more gap surfaced after that:
+`CLERK_FRONTEND_API_URL`/`CLERK_AUTHORIZED_PARTIES` were never in Doppler at all (undocumented in
+`docs/SETUP.md`) — derived the correct issuer from the publishable key's base64 payload, set
+both. Also hit a red herring worth recording: running the backend pytest suite against the
+shared local Postgres between verification steps silently wiped the `tenants`/`roles`/`users`
+mirror rows (non-tenant-scoped test teardown) — cost one debugging cycle before re-running
+`app.seed_dev` fixed it; noted in the Backlog for #4.
+
+Final proof: real password sign-in as the seeded admin, full dashboard render, nav, org
+switcher, and `API connected · admin@dev.example.com · org:admin` — screenshotted
+(`evidence/issue-11-authenticated-dashboard.png`). Updated PR #76's body with the completed
+acceptance criteria and marked it ready for review (`gh pr ready 76`) — still unmerged, per this
+repo's standing no-auto-merge rule. #4 is now unblocked to dispatch.

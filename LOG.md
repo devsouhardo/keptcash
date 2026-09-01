@@ -44,3 +44,13 @@ real Postgres and merged before the next started. Issue #44 (QBO sync) is now un
 Refs: domains/foundation-chain/README.md (updated), signals/ci-uv-cache-prune-flake.md (new),
 https://github.com/ledgercross-team/ai-cash-recovery/pull/69, .../pull/70, .../pull/71,
 .../pull/72, .../pull/73, .../pull/74.
+
+## 2026-09-01 · frontend-auth loop: #11 shipped, fixed a live-401 auth bug · #ops #infra #security
+What: New `frontend-auth` loop shipped #11 (Clerk app shell + sign-in, PR #76, ready for
+review) after clearing five real blockers (Clerk dashboard config x4, one genuine backend bug).
+The bug: `backend/app/auth.py` expected flat `org_id`/`org_role` JWT claims, but Clerk's real
+default token nests them under `o: {id, rol}` — every authenticated request against a real
+Clerk instance had been silently 401ing since #42 merged, invisible because tests mocked the
+old shape. Fixed with a TDD regression test, pushed straight to main (commit 49991f8).
+Refs: domains/frontend-auth/README.md (new), backend/app/auth.py (fixed, commit 49991f8),
+https://github.com/ledgercross-team/ai-cash-recovery/pull/76.
