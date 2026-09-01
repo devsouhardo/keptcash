@@ -54,3 +54,18 @@ Clerk instance had been silently 401ing since #42 merged, invisible because test
 old shape. Fixed with a TDD regression test, pushed straight to main (commit 49991f8).
 Refs: domains/frontend-auth/README.md (new), backend/app/auth.py (fixed, commit 49991f8),
 https://github.com/ledgercross-team/ai-cash-recovery/pull/76.
+
+## 2026-09-01 · #11 + #4 merged, CI actually works now, QBO OAuth handed to user · #ops #infra
+What: Merged PR #76 (#11) and PR #77 (#4, dispatched to a Sonnet/high orchestration worker,
+independently re-verified 6/6 before merge). Both were blocked on CI, not code: this repo had
+zero GitHub Actions secrets configured at all (Clerk keys, seed password) and the e2e job never
+applied migrations or seeded dev users — root-caused via a temporary diagnostics step after two
+wrong guesses, fixed by wiring in secrets from Doppler and adding migrate/seed steps to
+`.github/workflows/ci.yml`. CI is fully green for the first time this session. Got #44's QBO
+OAuth flow to a real `appcenter.intuit.com` authorize URL (no frontend button exists yet — filed
+a CORS gap on #14) and handed it to the user: typing an Intuit account password isn't something
+the agent does regardless of instruction.
+Refs: domains/frontend-auth/README.md (updated), domains/foundation-chain/README.md (updated),
+https://github.com/ledgercross-team/ai-cash-recovery/pull/76,
+https://github.com/ledgercross-team/ai-cash-recovery/pull/77,
+https://github.com/ledgercross-team/ai-cash-recovery/issues/14#issuecomment-5494297759.

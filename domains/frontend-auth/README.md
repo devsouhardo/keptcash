@@ -3,9 +3,10 @@ kind: domain
 domain: frontend-auth
 status: active
 goal: Ship Clerk-based frontend auth for ai-cash-recovery (#11 app shell + sign-in, #4 e2e login
-  spec + session helper) in dependency order via Orca-orchestrated Codex workers, so the frontend
+  spec + session helper) in dependency order via Orca-orchestrated workers, so the frontend
   screen issues (#12-15, #22) and the QBO OAuth-consent step blocking #44/#45's live-sandbox
-  verification are unblocked.
+  verification are unblocked. #11 and #4 are shipped; the loop stays open pending the user's
+  manual Intuit OAuth consent for #44.
 cadence: manual
 ---
 
@@ -18,38 +19,35 @@ dependency order, plus a Timeline entry here per issue shipped. Runs via Orca `/
 Clerk app shell to exist on `main` before it can build the login-spec/session helper against it.
 
 ## Current focus
-#11 (PR #76) is **ready for review**, full authenticated round-trip proven for real (screenshot:
-`API connected · admin@dev.example.com · org:admin`). Getting there required clearing a chain of
-five separate blockers, only two of which were actually inside #11's scope. #4 can now be
-dispatched — #11's shell/middleware exists on `feat/11-shell` (not yet merged to `main`; PR is
-ready but unmerged pending review) and the Clerk environment is now genuinely working end to end.
-
-This loop exists because #44's (QBO sync) live-sandbox acceptance criterion needs a human to
-click "Connect QuickBooks" and complete Intuit's OAuth consent in a real browser session — which
-needs a working login. Clerk keys (`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`) were
-set in Doppler this session, but the frontend had zero Clerk integration (no `@clerk/nextjs`
-dependency, no sign-in page) — that gap is what #11/#4 close.
+Both issues in this loop are shipped: **#11 merged** (PR #76) and **#4 merged** (PR #77) — Clerk
+login, app shell, and the reusable `authedContext()` e2e session helper all exist on `main`. CI is
+fully green (backend/frontend/e2e) for the first time this session after three infra gaps found
+and fixed along the way (see Timeline). The loop's original blocker — #44 needing a human to
+complete Intuit's OAuth consent — is now reachable: the coordinator got a real, working
+`appcenter.intuit.com` authorize URL by driving a Playwright session through the actual login and
+calling `POST /integrations/qbo/connect` directly, and handed that URL to the user, since typing
+an Intuit account password is not something the agent will ever do. Waiting on the user to
+complete that consent in their own browser before #44's live-sandbox criterion can close.
 
 ## Backlog
-- [x] Clerk Dashboard: Username not required, Organizations enabled, custom role keys
-      (`org:staff`/`org:manager`/`org:admin`) fixed, Device Trust disabled, Google sign-in
-      disabled — all done this session.
-- [x] `CLERK_FRONTEND_API_URL` / `CLERK_AUTHORIZED_PARTIES` set in Doppler (were never
-      configured; `backend/app/auth.py` hard-required the former with no documented default).
-- [ ] #11 — app shell, Clerk sign-in, navigation (parent #38) — **PR #76 ready for review**,
-      not yet merged. Full authenticated round-trip independently proven (real password sign-in,
-      dashboard renders, `API connected · admin@dev.example.com · org:admin`). Merge is a human
-      decision, not automatic per this repo's standing rule.
-- [ ] #4 — e2e Clerk login spec + session helper (`@clerk/testing`) — now unblocked to dispatch
-      once #11 merges (implements the currently-stubbed `e2e/helpers/session.ts`). Heads up for
-      whoever builds it: running the backend pytest suite against the shared local Postgres
-      wipes the `tenants`/`roles`/`users` mirror rows (some test teardown isn't tenant-scoped) —
-      re-run `app.seed_dev` after any pytest run and before driving the app manually, and design
-      #4's spec ordering so it doesn't run interleaved with backend test runs against the same DB.
-- [ ] Once #11 + #4 land: revisit [[project-ai-cash-recovery-foundation-chain]]'s #44 PR #75 —
-      log in as the seeded dev admin, click "Connect QuickBooks," complete Intuit sandbox
-      consent, and re-run the worker's live-sandbox verification to close its one open
-      acceptance-criterion gap
+- [x] Clerk Dashboard config + Doppler keys (prior session work, see Timeline).
+- [x] #11 — app shell, Clerk sign-in, navigation — **merged** (PR #76, commit e0bacac).
+- [x] #4 — e2e Clerk login spec + session helper (`@clerk/testing`) — **merged** (PR #77,
+      dispatched to a Claude Sonnet/high orchestration worker, independently re-verified 6/6
+      green by the coordinator in a separate worktree before merge).
+- [x] GitHub Actions had zero secrets configured at all — added `CLERK_SECRET_KEY`,
+      `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_FRONTEND_API_URL`, `CLERK_AUTHORIZED_PARTIES`,
+      `SEED_ADMIN_PASSWORD` (all pulled from Doppler `keptcash`/`dev`) and wired them into
+      `.github/workflows/ci.yml`; also added a migration step and a `Seed dev data` step to the
+      e2e job, since neither ever ran there.
+- [ ] Filed on issue #14 (integrations/sync-health screen, not yet built): the backend has no
+      CORS middleware configured at all — a browser-side call to `/integrations/qbo/connect` (the
+      eventual "Connect QuickBooks" button) fails with a CORS error even though the identical
+      request works fine from curl or server-side code. Confirmed by reproduction. Whoever builds
+      #14 needs to add `CORSMiddleware` first.
+- [ ] User to complete the Intuit sandbox OAuth consent (URL handed to them in chat) so #44's
+      live-sandbox acceptance criterion in [[project-ai-cash-recovery-foundation-chain]]'s PR #75
+      can be re-verified and closed.
 
 ## Evidence & analysis
 None yet.
@@ -107,3 +105,48 @@ switcher, and `API connected · admin@dev.example.com · org:admin` — screensh
 (`evidence/issue-11-authenticated-dashboard.png`). Updated PR #76's body with the completed
 acceptance criteria and marked it ready for review (`gh pr ready 76`) — still unmerged, per this
 repo's standing no-auto-merge rule. #4 is now unblocked to dispatch.
+
+2026-09-01 | merge PR #76 + root-cause the e2e CI failures — user explicitly instructed merging
+this session. PR #76's `e2e` check failed three times running with the same signature: the "Wait
+for stack" step's backend `/healthz` curl succeeded near-instantly each time, but its output only
+appeared in the log at the ~60s mark — a red herring caused by GitHub Actions buffering piped
+`bash -c` stdout, not an actual hang. Two hostname pins (`localhost` -> `127.0.0.1` for the curl
+targets and the api's own `DATABASE_URL`) were tried first and didn't fix it. A temporary
+diagnostics step (ps/ss/verbose curl, removed once done) found the real cause: the frontend's `/`
+route was returning a genuine HTTP 500 on every request, and `curl -sf` was silently swallowing
+that and retrying for the full 60s budget. Root cause: **this GitHub repo had zero secrets
+configured in Actions at all** — no `CLERK_SECRET_KEY`/`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, so
+`ClerkProvider` threw during SSR. Logged into Doppler (`keptcash`/`dev`) and added
+`CLERK_SECRET_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_FRONTEND_API_URL`,
+`CLERK_AUTHORIZED_PARTIES` as GitHub secrets, wired into the api/web/e2e steps. That got CI to
+3/4 tests green; the 4th (`shell.spec.ts`'s authenticated-user test) fails by design — it calls
+`authedContext()`, an intentional stub that throws until #4 implements it, per its own docstring.
+No branch protection enforces required checks on this repo, so squash-merged PR #76 (commit
+e0bacac) with that noted in the merge body.
+
+2026-09-01 | #4 dispatched and merged — started an Orca orchestration Run (`run_c4dae1da3932`),
+created the task, and ran a Claude Sonnet/high-effort worker in a fresh child worktree
+(`feat-4-e2e-auth`). It implemented `e2e/global.setup.ts`, `e2e/tests/auth.spec.ts`, and the real
+`authedContext(browser, role?)` in `e2e/helpers/session.ts` (memoized per role, cross-process
+fs-lock safe), and opened PR #77 with 6/6 `pnpm test` green locally plus 32 backend tests. It also
+flagged — correctly, and out of its file scope — that `.github/workflows/ci.yml`'s e2e job never
+ran `app.migrate` or `app.seed_dev`, so every auth-dependent e2e spec was doomed to fail in CI
+regardless of the Clerk-secrets fix (nothing had ever applied migrations to that job's Postgres
+container, seemingly since the workflow's inception). Fixed as part of landing this PR: added a
+migration step and a `Seed dev data` step, plus `SEED_ADMIN_PASSWORD` as a repo secret. Coordinator
+independently re-verified in a separate worktree against the real local stack (6/6 green, not just
+trusting the worker's report) before merging. CI came back fully green — backend, frontend, and
+e2e all passing — for the first time this session. Squash-merged PR #77 (commit cc07d02) and
+released the worker's terminal.
+
+Then attempted #44's live-sandbox OAuth step directly: brought the local stack up, seeded the dev
+tenant, and — since the Chrome extension wasn't connected — drove a headless Playwright session
+instead: signed in as the seeded admin, pulled a real Clerk session JWT via
+`window.Clerk.session.getToken()`, and called `POST /integrations/qbo/connect` (discovered there's
+no frontend button for this yet — #14, the integrations screen, is still a stub — and no
+CORSMiddleware on the backend, so the call had to be made from Python directly rather than through
+the browser's fetch; filed both findings as a comment on #14). Got back a genuine
+`appcenter.intuit.com/connect/oauth2` authorize URL and navigated to it — landing on Intuit's real
+account login page is the hard stop: typing a password into any field, including a legitimate
+sandbox login, is a line the agent does not cross regardless of instruction. Handed the URL to the
+user to complete themselves.

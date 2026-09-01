@@ -23,8 +23,12 @@ automatically once #44 and #45 both land. #45 is blocked-by #44 and stays queued
 ## Backlog
 - [ ] #44 — QBO sync: customers + invoices (part 1 of #8) — PR #75 open (draft), local
       verification green (7/7 new tests + 38/38 full backend suite against real Postgres, ruff
-      clean, no float() usage), live-sandbox acceptance criterion unmet (no Doppler/.env in this
-      environment, same gap as #6) — needs a human merge decision
+      clean, no float() usage), live-sandbox acceptance criterion unmet — the Doppler/env gap is
+      now resolved ([[project-ai-cash-recovery-frontend-auth]] shipped real Clerk login, #11+#4
+      merged), and the coordinator got as far as a genuine `appcenter.intuit.com` authorize URL
+      via `POST /integrations/qbo/connect`. Blocked now only on the user completing Intuit's OAuth
+      consent themselves (agent won't type an account password) — re-verify against the connected
+      sandbox once that's done, then merge.
 - [ ] #45 — QBO payments sync + sync-health + manual trigger (part 2 of #8) — blocked by #44,
       do not dispatch until #44 is merged to main (its worker.py registration + qbo_sync.py must
       exist on main first)
