@@ -14,9 +14,9 @@ from .tenancy import admin_connection, tenant_connection
 
 DEV_ORGANIZATION_NAME = "Dev Tenant"
 DEV_USERS = {
-    "admin": "admin@dev.local",
-    "manager": "manager@dev.local",
-    "staff": "staff@dev.local",
+    "admin": "admin@dev.example.com",
+    "manager": "manager@dev.example.com",
+    "staff": "staff@dev.example.com",
 }
 ROLE_RANKS = {"staff": 10, "manager": 20, "admin": 30}
 
