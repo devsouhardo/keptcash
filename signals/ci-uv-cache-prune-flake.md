@@ -1,10 +1,11 @@
 ---
 kind: signal
 category: friction
-frequency: 2
+frequency: 3
 sources:
   - https://github.com/ledgercross-team/ai-cash-recovery/actions/runs/33472912326/job/99746136714
   - https://github.com/ledgercross-team/ai-cash-recovery/actions/runs/33477872280/job/99760835182
+  - https://github.com/ledgercross-team/ai-cash-recovery/actions/runs/33655229439/job/100332009978
 domain: [foundation-chain]
 status: open
 ---
@@ -25,3 +26,4 @@ tests themselves passed, don't just rerun blindly.
 ## Timeline
 2026-09-01 | PR #68 (issue #1) — first sighting, rerun fixed it
 2026-09-01 | PR #71 (issue #43) — second sighting, rerun fixed it
+2026-09-02 | PR #97 (issue #18) — third sighting (uv 0.12.9), Playwright green in the raw log, rerun

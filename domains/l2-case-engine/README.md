@@ -15,7 +15,7 @@ from [[qbo-sync]]. Produces: one merged PR per issue, evidence in `evidence/`, a
 per run.
 
 ## Current focus
-#48 rule diagnosis — PR open. Next: #50 grounding, #49, #51 (branches ready, PRs queued serially).
+#50 grounding checker — PR open. Then #49, #51, #21 (branches ready, PRs queued serially), then the UIs #22/#23.
 
 ## Constraints this loop must respect
 - Golden rules 3 and 4 are this loop's whole point: the LLM writes prose and labels only, and
@@ -28,9 +28,10 @@ per run.
 - [x] #16 — **PR #95**, merged. State machine + DB guard.
 - [x] #17 — **PR #96**, merged. Case opener + `GET /cases` / `GET /cases/{id}`.
 - [x] #18 — **PR #97**, merged. LLM provider abstraction. Live smoke NOT run: no key in Doppler.
-- [x] #48 — rule-based diagnosis. Branch `feat/19a-rules`.
+- [x] #48 — **PR #98**, merged. Rule-based diagnosis.
 - [ ] #49 — LLM-fallback diagnosis + agent_runs (#19 parent). Needs the API key.
-- [ ] #50 / #51 — grounding checker, then draft pipeline (#20 parent).
+- [x] #50 — grounding checker (`app/engine/grounding.py`). Branch `feat/20a-grounding`.
+- [ ] #51 — draft pipeline (#20 parent). Needs the API key for live evidence.
 - [ ] #21 — approval APIs.
 - [ ] #22 — case queue + detail UI.
 - [ ] #23 — approval UI.
@@ -66,3 +67,7 @@ prior/open disputes, avg payment delay vs days overdue), `RULES` as an ordered l
 (missing_po 0.9 → wrong_contact 0.9 → billing_error 0.7 → forgetfulness 0.8), evidence refs validated
 against real rows, heuristic `risk_scores` row per diagnosis, `draft_email` on hit / `diagnose_case_llm`
 on miss. 8 tests. Real worker diagnosed the #17 dev case as `missing_po`.
+2026-09-02 | #50 — `grounding.check(draft, facts)`: one prioritised regex (amount > date > ref > percent >
+bare number), stdlib normalisation (Decimal cents, date forms incl. month+day without year), facts
+flattened by type with `*_cents` ints the only money. Policy: number-words are prose, not checked.
+27 tests; every red-team draft loses. Pure module, no I/O.

@@ -142,3 +142,9 @@ What: `diagnose_case` handler: SQL features → ordered rules (missing_po, wrong
 forgetfulness) → blocker + confidence + evidence refs that must resolve to real rows, a heuristic
 RiskScore row every time, `draft_email` queued on a hit, `diagnose_case_llm` on a miss. No LLM.
 Refs: domains/l2-case-engine/README.md (updated), evidence/issue-48-rule-diagnosis.txt.
+
+## 2026-09-02 · #50 shipped — grounding hard-fail checker · #ai #engine
+What: Pure `check(draft, facts)` that extracts amounts, dates, invoice refs, percents and bare digits
+from a draft, normalises them, and reports every token that does not trace to a fact value. No
+warnings, no deps. Number-words are deliberately not extracted (documented in the module).
+Refs: domains/l2-case-engine/README.md (updated), evidence/issue-50-grounding.txt.
