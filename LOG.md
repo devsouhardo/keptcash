@@ -69,3 +69,16 @@ Refs: domains/frontend-auth/README.md (updated), domains/foundation-chain/README
 https://github.com/ledgercross-team/ai-cash-recovery/pull/76,
 https://github.com/ledgercross-team/ai-cash-recovery/pull/77,
 https://github.com/ledgercross-team/ai-cash-recovery/issues/14#issuecomment-5494297759.
+
+## 2026-09-02 · #44 QBO sync proven against the real sandbox; #11/#4 closed out · #ops #integrations
+What: Merged PR #75 (#44) after driving the first real QuickBooks sandbox sync end to end — the
+live run exposed a bug all 7 unit tests missed: `qbo_sync` sent no `Accept` header, so QBO's
+`/query` endpoint replied in XML and every request died in `json.loads`; `httpx.MockTransport`
+returns JSON regardless of headers, so the fixtures were green while the live path was fully
+broken. Fixed with a TDD regression test; 29 customers / 31 invoices then landed, idempotent on a
+second run. The real blocker to connecting was never QBO credentials (they were set) but an empty
+`APP_ENCRYPTION_KEY` in Doppler — corrected in the loop notes. Also closed #11/#4 (merged but left
+open) and fixed two things left broken on `main`: the `mac` job's e2e typecheck (missing
+`skipLibCheck`) and a stale `uv.lock` missing `cryptography`.
+Refs: domains/frontend-auth/README.md (updated), evidence/issue-44-live-sync.md,
+https://github.com/ledgercross-team/ai-cash-recovery/pull/75, .../issues/11, .../issues/4.

@@ -150,3 +150,38 @@ the browser's fetch; filed both findings as a comment on #14). Got back a genuin
 account login page is the hard stop: typing a password into any field, including a legitimate
 sandbox login, is a line the agent does not cross regardless of instruction. Handed the URL to the
 user to complete themselves.
+
+2026-09-02 | closed out #11 and #4, then took #44/PR #75 all the way to a live sandbox sync.
+Housekeeping first: both issues were already merged (PRs #76/#77) but left OPEN — closed with
+their merge commits recorded. Found and fixed a regression the merges had left on `main`: the
+`mac` workflow's `pnpm exec tsc --noEmit` had been red since #77 because `@clerk/testing` pulls in
+`@clerk/shared`, whose shipped `.d.mts` files import optional peer deps that aren't installed, and
+`e2e/tsconfig.json` — unlike `frontend/` — had no `skipLibCheck` (commit faeec2a). Structural gap
+worth remembering: `ci.yml` never typechecks `e2e/`, and `mac.yml` only runs on push-to-main, so
+**an e2e type error cannot fail a PR check** — it only surfaces after merge.
+
+**Correction to the entry above and to PR #75's original body:** the live-QBO blocker was NOT
+missing QBO client credentials. `QBO_CLIENT_ID`/`QBO_CLIENT_SECRET` were set in Doppler all along.
+The actual blocker was `APP_ENCRYPTION_KEY` being **empty** in both Doppler and `.env` — it's the
+Fernet key encrypting OAuth tokens at rest, so `/integrations/qbo/callback` raised
+`QBOConfigurationError` -> 503 and no connection could ever be stored. Generated a key and set it
+in Doppler (not in GitHub Actions secrets, so CI still cannot exercise the QBO path). Intuit also
+rejected the first connect until `http://localhost:8000/integrations/qbo/callback` was registered
+on the app's **Development** key set — redirect URIs are per-key-set, so a URI on the Production
+keys does nothing for a Development client_id.
+
+The live run earned its keep: it caught a real bug that all 7 unit tests missed. `qbo_sync.py`
+built its httpx.Client with only an `Authorization` header, so QBO's `/query` endpoint answered in
+**XML** and every request died in `json.loads`. `httpx.MockTransport` returns JSON regardless of
+request headers, which is exactly why the fixtures were green while the live path was 100% broken;
+`app/connectors/qbo.py` from #6 already sent `Accept: application/json` and the sync did not.
+Fixed with a TDD regression test asserting the header (fails on old code with `['*/*', '*/*']`).
+**Lesson: a mock transport that ignores request headers cannot prove anything about content
+negotiation — this class of bug is only reachable by a live call.**
+
+Live proof after the fix: 29 customers / 31 invoices from the real Intuit sandbox, job `done` on
+attempt 1, integer cents on real rows (invoice 1015 = 95475), a partial payment (75000 vs 45000),
+all 31 with `po_reference IS NULL`, `count(distinct tenant_id) = 1`. Re-ran the job — still 29/31,
+so the `(tenant_id, qbo_id)` upserts are idempotent on live data. Squash-merged PR #75 (commit
+4a7ad98); #45 is now unblocked. Also fixed a stale `backend/uv.lock` that had been missing
+`cryptography` since #6, leaving the tree dirty after every `uv sync`.
