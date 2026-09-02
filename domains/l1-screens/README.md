@@ -20,9 +20,12 @@ same spec and assert the rendered text matches it.
 
 ## Current focus
 Wave 1 merged (#12, #14, #46 all closed). Wave 2: **#13 is green in PR #91**, ready to merge.
-Clerk MFA is now **enabled but not required**, which unblocked everything. **#91 (#13) and
-#92 (#47) are both green on all four checks and ready to merge.** Recommended order: **#92 then
-#91** — see the enrollment coupling below. Merging #47 also closes the #15 parent.
+**Every issue in this loop's charter is merged and closed: #12, #13, #14, #46, #47, and the
+#15 parent.** `main` is green (79 backend, 15 e2e). The loop's remaining open item is the
+tooling fix in PR #94 (#93).
+
+Next candidates outside this charter: **#16/#19** (blocker diagnosis — fills the em-dash
+placeholders #13 renders), or **#31** (payment matching) over in [[qbo-sync]].
 
 ## Constraints this loop must respect
 - **One shared stack.** `scripts/dev-local.sh` hardcodes ports 5433/8000/3000 and there is no
@@ -46,7 +49,7 @@ Clerk MFA is now **enabled but not required**, which unblocked everything. **#91
       list does not include that util and the issue forbids a second conversion site.
       Branch `feat/13-invoices-ui`.
 - [x] #47 — **PR #92**, green. Clerk MFA surfaces + e2e TOTP helper. Closes #15 with #46. Branch `feat/47-mfa-ui`.
-- [ ] #15 — parent only; closes when #46 and #47 are both merged. Its hand-rolled pyotp plan is
+- [x] #15 — **closed**. Parent of #46 + #47, both merged. Its hand-rolled pyotp plan was
       superseded: MFA is Clerk's.
 
 ## Timeline
@@ -134,3 +137,21 @@ Clerk MFA is now **enabled but not required**, which unblocked everything. **#91
     - Root cause of the cold-start flakiness confirmed by accident: running `pnpm build` in
       `frontend/` while `next dev` is live rewrites `.next` underneath it (`12 passed (54.2s)`
       cold vs `13 passed (27.0s)` warm). Fix is a separate `distDir` for the build. Not done.
+
+2026-09-02 | Wave 2 merged (#92 then #91, that order deliberately) and #15 closed.
+    `main` verified after the merges: 79 backend, 15 e2e.
+    - Merge order mattered: #47's helper enrols the SHARED seeded Clerk users, so merging #13
+      first would have left `main` without the TOTP handler while enrolment was live. Merging
+      #47 first makes the handler present everywhere and defuses it permanently.
+    - `E2E_TOTP_SECRET` added as a GitHub Actions repo secret and wired into `ci.yml` — Doppler
+      does not reach CI.
+    - **Retracted a flag**: the "Cases highlighted while on /" nav oddity is NOT a bug. It is
+      `.nav-link:hover, .nav-link:focus-visible { background: #111 }` in globals.css. The shell
+      has no active-state at all, which is a design gap for #11, not a defect.
+    - **Root cause of every phantom e2e failure this session, fixed in PR #94 (#93):** `next
+      build` and `next dev` share `frontend/.next`, so `checks.sh`'s build corrupted the running
+      dev server and its own e2e leg then failed on unrelated specs. Two fixes were tried and
+      rejected with measurements before the third stuck — curl warm-up does nothing (authed
+      routes 307 without compiling), and restarting the dev server trades corruption for a cold
+      server (2 failed / 49.5s cold vs 15 passed / 20.2s warm). Building into `.next-build`
+      leaves the dev server untouched: full gate now ALL CHECKS GREEN at 21.7s.
