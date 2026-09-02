@@ -1,0 +1,138 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+  margin-top: 28px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border: 1px solid #242424;
+  padding: 20px;
+}
+
+.cardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cardHeader h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.status {
+  border: 1px solid #242424;
+  padding: 4px 10px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.statusConnected {
+  color: #7cffb2;
+  border-color: #1f4f36;
+}
+
+.statusError {
+  color: #ff8a8a;
+  border-color: #4f1f1f;
+}
+
+.statusRevoked,
+.statusNotConnected {
+  color: #a4a4a4;
+}
+
+.meta {
+  margin: 0;
+  color: #a4a4a4;
+  font-size: 13px;
+}
+
+.counts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.counts div {
+  border: 1px solid #242424;
+  padding: 10px 12px;
+}
+
+.counts dt {
+  color: #a4a4a4;
+  font-size: 12px;
+}
+
+.counts dd {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.error {
+  margin: 0;
+  border: 1px solid #4f1f1f;
+  background: #150808;
+  color: #ff8a8a;
+  padding: 10px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.button {
+  border: 1px solid #fff;
+  background: #fff;
+  color: #000;
+  padding: 8px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: #dedede;
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.buttonGhost {
+  background: transparent;
+  color: #fff;
+}
+
+.buttonGhost:hover {
+  background: #111;
+}
+
+.feedback {
+  margin: 0;
+  color: #a4a4a4;
+  font-size: 13px;
+}
+
+.banner {
+  margin-top: 20px;
+  border: 1px solid #1f4f36;
+  background: #08150c;
+  color: #7cffb2;
+  padding: 12px 16px;
+}
