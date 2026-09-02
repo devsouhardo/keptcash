@@ -70,6 +70,7 @@ QBO_CLIENT_ID=            QBO_CLIENT_SECRET=        QBO_ENVIRONMENT=sandbox
 QBO_REDIRECT_URI=http://localhost:8000/integrations/qbo/callback
 ALLOW_PRODUCTION_QBO=0    # production remains blocked unless explicitly set to 1
 GOOGLE_CLIENT_ID=         GOOGLE_CLIENT_SECRET=
+GMAIL_REDIRECT_URI=http://localhost:8000/integrations/gmail/callback
 ANTHROPIC_API_KEY=        LLM_MODEL_DIAGNOSIS=      LLM_MODEL_CLASSIFY=
 OPENAI_API_KEY=           # embeddings via pgai
 APP_ENCRYPTION_KEY=       # OAuth token encryption at rest
@@ -78,6 +79,51 @@ APP_ENCRYPTION_KEY=       # OAuth token encryption at rest
 Register the exact value of `QBO_REDIRECT_URI` in the Intuit developer app's
 OAuth redirect URI allow-list. Keep it on the API origin (not the frontend);
 the local default is `http://localhost:8000/integrations/qbo/callback`.
+
+### Google / Gmail consent screen
+
+The Gmail connector (`POST /integrations/gmail/connect`) needs a Google Cloud
+OAuth client before the dance will complete:
+
+1. **Google Cloud console → APIs & Services → Library → enable the Gmail API**
+   for the project.
+2. **OAuth consent screen** — User type *External*, publishing status
+   *Testing*. Add the dedicated test mailbox (`E2E_GMAIL_TEST_ADDRESS`) under
+   **Test users**; in Testing mode only listed accounts may consent.
+
+   *Internal* is only selectable when the Cloud project belongs to a Google
+   Workspace / Cloud Identity organisation; on a consumer account it is greyed
+   out, so External is the only option.
+3. Add exactly these three scopes, and no others:
+   - `https://www.googleapis.com/auth/gmail.readonly`
+   - `https://www.googleapis.com/auth/gmail.send`
+   - `https://www.googleapis.com/auth/gmail.modify`
+
+   They are restricted scopes. Testing mode does not require Google
+   verification; publishing to Production later does (a security assessment).
+4. **Credentials → Create credentials → OAuth client ID → Web application.**
+   Under *Authorized redirect URIs* add the exact value of `GMAIL_REDIRECT_URI`
+   (local default `http://localhost:8000/integrations/gmail/callback`) — it must
+   match character for character, and it lives on the API origin, not the
+   frontend. Copy the client ID and secret into `GOOGLE_CLIENT_ID` /
+   `GOOGLE_CLIENT_SECRET`.
+
+   Leave *Authorized JavaScript origins* empty: it is only used by browser-side
+   flows, and this is a server-side authorization-code exchange. `http://` is
+   accepted here only because the host is `localhost`.
+
+**Testing mode expires refresh tokens after 7 days.** A connected mailbox will
+stop refreshing about weekly and needs a fresh human consent — budget for that
+in dev and e2e rather than treating it as a bug. Escaping the 7-day clock means
+publishing to *Production*, which for these three restricted scopes requires
+Google verification plus a third-party security assessment.
+
+The connector requests `access_type=offline` with `prompt=consent`, because
+Google only returns a refresh token on a fresh consent. Approve **every**
+permission on the consent screen: a partial grant is stored as
+`status = 'error'` naming the missing scope, not as a working connection.
+
+Never connect a mailbox other than the designated test address (`docs/TESTING.md`).
 
 Secrets live in a secrets manager in deployed environments; `.env` is
 local-only and git-ignored.

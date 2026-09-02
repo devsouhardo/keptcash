@@ -2,6 +2,7 @@ from fastapi import Depends, FastAPI
 
 from .audit import router as audit_router
 from .auth import CurrentUser, current_user
+from .connectors.gmail import router as gmail_router
 from .connectors.qbo import router as qbo_router
 from .db import db_ok
 from .webhooks import router as webhook_router
@@ -9,6 +10,7 @@ from .webhooks import router as webhook_router
 app = FastAPI(title="Keptcash API")
 app.include_router(audit_router)
 app.include_router(qbo_router)
+app.include_router(gmail_router)
 app.include_router(webhook_router)
 
 

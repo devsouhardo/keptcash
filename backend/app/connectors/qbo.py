@@ -7,12 +7,8 @@ log message, or audit event; only their Fernet-encrypted blob is stored.
 
 from __future__ import annotations
 
-import json
 import os
-import secrets
-import threading
 from collections.abc import Mapping
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
@@ -20,44 +16,43 @@ from uuid import UUID
 
 import httpx
 import psycopg
-from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..audit import audit
 from ..auth import CurrentUser, current_user, require_role
 from ..queue import enqueue
 from ..tenancy import tenant_connection
+from .oauth import (
+    OAuthConfigurationError,
+    OAuthRequestError,
+    OAuthStateStore,
+    access_token_expired,
+    decrypt_tokens,
+    encrypt_tokens,
+    expires_at,
+    seconds,
+)
 
 QBO_AUTHORIZE_URL = "https://appcenter.intuit.com/connect/oauth2"
 QBO_TOKEN_URL = "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer"
 QBO_SANDBOX_API_URL = "https://sandbox-quickbooks.api.intuit.com"
 QBO_PRODUCTION_API_URL = "https://quickbooks.api.intuit.com"
 QBO_SCOPE = "com.intuit.quickbooks.accounting"
-OAUTH_STATE_TTL = timedelta(minutes=10)
-TOKEN_EXPIRY_SKEW = timedelta(minutes=1)
 
 # Tests replace this with httpx.MockTransport.  Keeping the transport seam here
 # also means all production requests use one explicit, auditable HTTP path.
 _http_transport: httpx.BaseTransport | None = None
 
 
-class QBOConfigurationError(RuntimeError):
+class QBOConfigurationError(OAuthConfigurationError):
     """Raised when the connector has not been safely configured."""
 
 
-class QBORequestError(RuntimeError):
+class QBORequestError(OAuthRequestError):
     """Raised when Intuit rejects or cannot complete a token request."""
 
 
-@dataclass(frozen=True)
-class _OAuthState:
-    tenant_id: UUID
-    user_id: UUID
-    created_at: datetime
-
-
-_state_lock = threading.Lock()
-_oauth_states: dict[str, _OAuthState] = {}
+_states = OAuthStateStore()
 
 
 def _environment() -> str:
@@ -86,40 +81,6 @@ def _redirect_uri() -> str:
         return configured
     api_url = os.environ.get("API_URL", "http://localhost:8000").rstrip("/")
     return f"{api_url}/integrations/qbo/callback"
-
-
-def _encryption() -> Fernet:
-    key = os.environ.get("APP_ENCRYPTION_KEY")
-    if not key:
-        raise QBOConfigurationError("APP_ENCRYPTION_KEY is required")
-    try:
-        return Fernet(key.encode())
-    except (TypeError, ValueError) as exc:
-        raise QBOConfigurationError("APP_ENCRYPTION_KEY is not a valid Fernet key") from exc
-
-
-def _remember_state(tenant_id: UUID, user_id: UUID) -> str:
-    now = datetime.now(UTC)
-    state = secrets.token_urlsafe(32)
-    with _state_lock:
-        expired = [
-            key
-            for key, value in _oauth_states.items()
-            if now - value.created_at > OAUTH_STATE_TTL
-        ]
-        for key in expired:
-            del _oauth_states[key]
-        _oauth_states[state] = _OAuthState(tenant_id, user_id, now)
-    return state
-
-
-def _take_state(state: str) -> _OAuthState | None:
-    now = datetime.now(UTC)
-    with _state_lock:
-        saved = _oauth_states.pop(state, None)
-    if saved is None or now - saved.created_at > OAUTH_STATE_TTL:
-        return None
-    return saved
 
 
 def _token_response(response: httpx.Response, operation: str) -> dict[str, Any]:
@@ -156,24 +117,6 @@ def _request_tokens(data: Mapping[str, str], operation: str) -> dict[str, Any]:
     return _token_response(response, operation)
 
 
-def _seconds(value: object, default: int) -> int:
-    if isinstance(value, bool):
-        return default
-    if isinstance(value, int):
-        return max(0, value)
-    if isinstance(value, str):
-        try:
-            return max(0, int(value))
-        except ValueError:
-            return default
-    return default
-
-
-def _token_expiry(payload: Mapping[str, Any], now: datetime) -> str:
-    expires_in = _seconds(payload.get("expires_in"), 3600)
-    return (now + timedelta(seconds=expires_in)).isoformat()
-
-
 def _encrypted_tokens(payload: Mapping[str, Any], *, realm_id: str | None = None) -> bytes:
     refresh_token = payload.get("refresh_token")
     if not isinstance(refresh_token, str) or not refresh_token:
@@ -183,43 +126,24 @@ def _encrypted_tokens(payload: Mapping[str, Any], *, realm_id: str | None = None
         "access_token": payload["access_token"],
         "refresh_token": refresh_token,
         "token_type": payload.get("token_type", "bearer"),
-        "expires_at": _token_expiry(payload, now),
+        "expires_at": expires_at(payload, now),
         "refresh_token_expires_at": (
             now
-            + timedelta(seconds=_seconds(payload.get("x_refresh_token_expires_in"), 86400))
+            + timedelta(seconds=seconds(payload.get("x_refresh_token_expires_in"), 86400))
         ).isoformat(),
     }
     if realm_id:
         tokens["realm_id"] = realm_id
-    return _encryption().encrypt(json.dumps(tokens, separators=(",", ":")).encode())
+    return encrypt_tokens(tokens)
 
 
 def _decrypt_tokens(blob: bytes) -> dict[str, Any]:
-    try:
-        decoded = _encryption().decrypt(blob)
-        payload = json.loads(decoded)
-    except (InvalidToken, TypeError, ValueError, json.JSONDecodeError) as exc:
-        raise QBORequestError("Stored QBO credentials could not be decrypted") from exc
-    if not isinstance(payload, dict):
-        raise QBORequestError("Stored QBO credentials are invalid")
+    payload = decrypt_tokens(bytes(blob), "QBO")
     access_token = payload.get("access_token")
     refresh_token = payload.get("refresh_token")
     if not isinstance(access_token, str) or not isinstance(refresh_token, str):
         raise QBORequestError("Stored QBO credentials are incomplete")
     return payload
-
-
-def _access_token_expired(payload: Mapping[str, Any]) -> bool:
-    value = payload.get("expires_at")
-    if not isinstance(value, str):
-        return True
-    try:
-        expires_at = datetime.fromisoformat(value)
-    except ValueError:
-        return True
-    if expires_at.tzinfo is None:
-        return True
-    return expires_at <= datetime.now(UTC) + TOKEN_EXPIRY_SKEW
 
 
 def _refresh_payload(old: Mapping[str, Any]) -> dict[str, Any]:
@@ -243,10 +167,10 @@ def connect_qbo(user: CurrentUser = Depends(require_role("admin"))) -> dict[str,
 
     try:
         client_id, _ = _credentials()
-    except QBOConfigurationError as exc:
+    except OAuthConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    state = _remember_state(user.tenant_id, user.id)
+    state = _states.remember(user.tenant_id, user.id)
     authorize_url = QBO_AUTHORIZE_URL + "?" + urlencode(
         {
             "client_id": client_id,
@@ -270,7 +194,7 @@ def qbo_callback(
 
     if error or not code or not state:
         raise HTTPException(status_code=400, detail="Invalid QBO OAuth callback")
-    saved_state = _take_state(state)
+    saved_state = _states.take(state)
     if saved_state is None:
         raise HTTPException(status_code=400, detail="Invalid or expired QBO OAuth state")
 
@@ -284,8 +208,8 @@ def qbo_callback(
             "exchange",
         )
         encrypted = _encrypted_tokens(payload, realm_id=realm_id)
-    except (QBOConfigurationError, QBORequestError) as exc:
-        status_code = 503 if isinstance(exc, QBOConfigurationError) else 502
+    except (OAuthConfigurationError, OAuthRequestError) as exc:
+        status_code = 503 if isinstance(exc, OAuthConfigurationError) else 502
         raise HTTPException(status_code=status_code, detail=str(exc)) from exc
 
     try:
@@ -396,7 +320,7 @@ def qbo_access_token(tenant_id: UUID | str) -> str:
         if status != "connected":
             raise QBORequestError("QBO connection is not active")
         tokens = _decrypt_tokens(encrypted)
-        if not _access_token_expired(tokens):
+        if not access_token_expired(tokens):
             return tokens["access_token"]
 
         refreshed = _refresh_payload(tokens)
