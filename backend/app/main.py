@@ -1,3 +1,5 @@
+from datetime import UTC, date, datetime
+
 from fastapi import Depends, FastAPI
 
 from .audit import router as audit_router
@@ -5,6 +7,8 @@ from .auth import CurrentUser, current_user
 from .connectors.gmail import router as gmail_router
 from .connectors.qbo import router as qbo_router
 from .db import db_ok
+from .metrics import DSO_PERIOD_DAYS, InvoiceRow, dashboard_metrics
+from .tenancy import tenant_connection
 from .webhooks import router as webhook_router
 
 app = FastAPI(title="Keptcash API")
@@ -31,3 +35,40 @@ def me(user: CurrentUser = Depends(current_user)) -> dict[str, str]:  # noqa: B0
         "email": user.email,
         "clerk_role": user.clerk_role,
     }
+
+
+@app.get("/dashboard")
+def dashboard(user: CurrentUser = Depends(current_user)) -> dict:  # noqa: B008
+    """Totals, aging buckets, $ recovered and DSO for the caller's tenant.
+
+    Readable by any authenticated role. All arithmetic lives in `metrics.py`;
+    this route only fetches rows and composes.
+    """
+
+    as_of = datetime.now(UTC).date()
+    # The math needs exactly two kinds of row: anything still outstanding, and
+    # anything issued inside the DSO window. Filtering here keeps a long invoice
+    # history out of the response path.
+    earliest_issued = date.fromordinal(as_of.toordinal() - DSO_PERIOD_DAYS + 1)
+    with tenant_connection(user.tenant_id) as conn:
+        rows = conn.execute(
+            """
+            select amount_cents, balance_cents, issued_date, due_date
+            from invoices
+            where tenant_id = %s and (balance_cents > 0 or issued_date >= %s)
+            """,
+            (user.tenant_id, earliest_issued),
+        ).fetchall()
+
+    invoices = [
+        InvoiceRow(
+            amount_cents=amount_cents,
+            balance_cents=balance_cents,
+            issued_date=issued_date,
+            due_date=due_date,
+        )
+        for amount_cents, balance_cents, issued_date, due_date in rows
+    ]
+    # Payments stay unread until issue #32 defines recovery attribution —
+    # `recovered_cents` is a documented zero, so loading them would buy nothing.
+    return dashboard_metrics(invoices, [], as_of=as_of)
