@@ -11,14 +11,15 @@ from uuid import UUID
 
 import psycopg
 
+from .connectors.qbo_sync import qbo_sync
 from .queue import Job, claim_one, enqueue, mark_done, retry_or_fail
 from .tenancy import admin_connection, tenant_connection
 
 logger = logging.getLogger(__name__)
 
 Handler = Callable[[psycopg.Connection[Any], Job], None]
-HANDLERS: dict[str, Handler] = {}
-RECURRING: dict[str, timedelta] = {}
+HANDLERS: dict[str, Handler] = {"qbo_sync": qbo_sync}
+RECURRING: dict[str, timedelta] = {"qbo_sync": timedelta(minutes=5)}
 POLL_INTERVAL = timedelta(seconds=5)
 
 # ponytail: one polling worker is the current ceiling; more workers can be
@@ -63,15 +64,27 @@ def schedule_tick(conn: psycopg.Connection[Any], tenant_id: UUID) -> int:
     scheduled = 0
     now = datetime.now(UTC)
     for kind, interval in RECURRING.items():
+        if kind == "qbo_sync":
+            connected = conn.execute(
+                """
+                select 1
+                from integrations
+                where tenant_id = %s and provider = 'qbo' and status = 'connected'
+                limit 1
+                """,
+                (tenant_id,),
+            ).fetchone()
+            if connected is None:
+                continue
         active = conn.execute(
             """
             select id
             from jobs
-            where kind = %s and status in ('queued', 'running')
+            where tenant_id = %s and kind = %s and status in ('queued', 'running')
             order by run_at desc, id desc
             limit 1
             """,
-            (kind,),
+            (tenant_id, kind),
         ).fetchone()
         if active is None:
             enqueue(conn, kind, {}, tenant_id, run_at=now + interval)
