@@ -19,9 +19,11 @@ returned. Every screen issue here therefore carries the same shape of proof: fet
 same spec and assert the rendered text matches it.
 
 ## Current focus
-Wave 1 complete — PRs #88 (#12), #90 (#14), #89 (#46) all open and green on all four checks,
-awaiting the merge decision. Wave 2 (**#13**, **#47**) is dispatch-ready but blocked on those
-merges: #13 needs `frontend/lib/money.ts` on `main`, #47 needs #46's 403 contract.
+Wave 1 merged (#12, #14, #46 all closed). Wave 2: **#13 is green in PR #91**, ready to merge.
+**#47 is blocked in draft PR #92** — Clerk's Backend API cannot enroll TOTP on this instance
+(`totp_secret` -> 422 `form_param_unknown`; `POST /users/{id}/totp` -> 405, `allow: DELETE`).
+Needs a human to enable **Authenticator application (TOTP)** in the Clerk Dashboard under
+User & Authentication -> Multi-factor, then re-verification.
 
 ## Constraints this loop must respect
 - **One shared stack.** `scripts/dev-local.sh` hardcodes ports 5433/8000/3000 and there is no
@@ -41,10 +43,10 @@ merges: #13 needs `frontend/lib/money.ts` on `main`, #47 needs #46's 403 contrac
       verbatim `sync_health` errors, "Sync now" for manager+ only. Branch `feat/14-integrations-ui`.
 - [x] #46 — **PR #89**, green. MFA policy (part 1 of #15): one `require_mfa` dependency, 403 `mfa_required` past a
       `tenants.settings.mfa_grace_days` window, Clerk webhook exempt. Branch `feat/46-mfa-policy`.
-- [ ] #13 — invoices list + detail. **Blocked on #12** for `frontend/lib/money.ts`; its own file
+- [x] #13 — **PR #91**, green. invoices list + detail. ~~Blocked on #12~~ for `frontend/lib/money.ts`; its own file
       list does not include that util and the issue forbids a second conversion site.
       Branch `feat/13-invoices-ui`.
-- [ ] #47 — Clerk MFA surfaces + e2e TOTP helper. **Blocked by #46.** Branch `feat/47-mfa-ui`.
+- [~] #47 — **draft PR #92**, blocked on the Clerk Dashboard MFA setting (see Current focus). Branch `feat/47-mfa-ui`.
 - [ ] #15 — parent only; closes when #46 and #47 are both merged. Its hand-rolled pyotp plan is
       superseded: MFA is Clerk's.
 
@@ -69,3 +71,25 @@ merges: #13 needs `frontend/lib/money.ts` on `main`, #47 needs #46's 403 contrac
       once. #47 (Clerk TOTP enrollment) or a raised `mfa_grace_days` clears it first.
     - One unreproduced `qbo-sync.spec.ts` failure right after a `restart web`; passed in isolation
       and in every later full run. Artifacts were cleaned before capture. Watch it.
+
+2026-09-02 | Wave 2 run — #13 and #47 dispatched in parallel (Claude Sonnet high, own worktrees).
+    #13 landed green (PR #91). #47 is code-complete but blocked in draft PR #92.
+    Findings worth carrying forward:
+    - **Clerk cannot enroll TOTP programmatically on this instance.** Probed directly:
+      `PATCH /v1/users/{id}` with `totp_secret` -> 422 `form_param_unknown`, and
+      `POST /v1/users/{id}/totp` -> 405 with `allow: DELETE`. Clerk's own error points at
+      User & Authentication -> Multi-factor. Enabling **Authenticator application** there is the
+      hypothesis; if `totp_secret` is still refused after that, fall back to enrolling through
+      Clerk's own UI in a one-time setup spec.
+    - Because `ensureTotpEnrolled` runs inside `signIn()`, #47 breaks EVERY `authedContext` spec
+      while blocked, not just the MFA ones. Do not merge #92 until it is verified.
+    - **Verification caught a real defect the tests could not.** #13 rendered "104 days overdue"
+      for invoices with a $0.00 balance, while the backend correctly excluded them from every
+      aging bucket — the same screen contradicting itself, showing collected money as
+      collectable. Fixed to read "Settled". Layered API-vs-DOM assertions passed throughout;
+      only looking at the screenshot found it.
+    - `_bucket_label` is imported across modules as a private name (metrics.py was out of #13's
+      file list). Worth promoting to a public `bucket_label` — a rename plus two call sites.
+    - **The first e2e run after `dev-local.sh restart web` is unreliable** (Next compiles routes
+      on demand; 48s cold vs 18s warm). Seen twice today, each time a phantom failure in an
+      unrelated spec that passed warm. Warm the app before the e2e leg.
