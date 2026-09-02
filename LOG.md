@@ -136,3 +136,9 @@ What: One `complete(task, system, user, json_schema?)` on the official `anthropi
 routing via env, schema-validated JSON output, one retry on 429/5xx, `quote_untrusted()` for customer
 text, versioned prompt files. Fake-transport tests only; live smoke waits on an API key in Doppler.
 Refs: domains/l2-case-engine/README.md (updated).
+
+## 2026-09-02 · #48 shipped — rule-based blocker diagnosis · #ai #engine
+What: `diagnose_case` handler: SQL features → ordered rules (missing_po, wrong_contact, billing_error,
+forgetfulness) → blocker + confidence + evidence refs that must resolve to real rows, a heuristic
+RiskScore row every time, `draft_email` queued on a hit, `diagnose_case_llm` on a miss. No LLM.
+Refs: domains/l2-case-engine/README.md (updated), evidence/issue-48-rule-diagnosis.txt.

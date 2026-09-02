@@ -12,6 +12,7 @@ from uuid import UUID
 import psycopg
 
 from .connectors.qbo_sync import qbo_sync
+from .engine.diagnose import diagnose_case
 from .engine.opener import open_cases
 from .queue import Job, claim_one, enqueue, mark_done, retry_or_fail
 from .tenancy import admin_connection, tenant_connection
@@ -19,7 +20,11 @@ from .tenancy import admin_connection, tenant_connection
 logger = logging.getLogger(__name__)
 
 Handler = Callable[[psycopg.Connection[Any], Job], None]
-HANDLERS: dict[str, Handler] = {"qbo_sync": qbo_sync, "open_cases": open_cases}
+HANDLERS: dict[str, Handler] = {
+    "qbo_sync": qbo_sync,
+    "open_cases": open_cases,
+    "diagnose_case": diagnose_case,
+}
 RECURRING: dict[str, timedelta] = {
     "qbo_sync": timedelta(minutes=5),
     "open_cases": timedelta(minutes=10),
