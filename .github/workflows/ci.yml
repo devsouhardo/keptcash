@@ -36,6 +36,25 @@ jobs:
       - run: pnpm build
         working-directory: frontend
 
+  e2e-typecheck:
+    # Fast gate: ci.yml never typechecked e2e/, and mac.yml (which did) only
+    # runs on push-to-main — so an e2e type error could not fail a PR check and
+    # only surfaced after merge. This job closes that hole without booting the
+    # stack.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install
+        working-directory: e2e
+      - run: pnpm exec tsc --noEmit
+        working-directory: e2e
+
   e2e:
     runs-on: ubuntu-latest
     steps:
@@ -58,6 +77,7 @@ jobs:
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
           CLERK_FRONTEND_API_URL: ${{ secrets.CLERK_FRONTEND_API_URL }}
           CLERK_AUTHORIZED_PARTIES: ${{ secrets.CLERK_AUTHORIZED_PARTIES }}
+          APP_ENCRYPTION_KEY: ${{ secrets.APP_ENCRYPTION_KEY }}
       - name: Start web
         run: |
           cd frontend && pnpm install && pnpm build
@@ -81,6 +101,7 @@ jobs:
         run: cd e2e && pnpm test
         env:
           QBO_ENVIRONMENT: sandbox
+          APP_ENCRYPTION_KEY: ${{ secrets.APP_ENCRYPTION_KEY }}
           E2E_QBO_SANDBOX_REALM_ID: ${{ secrets.E2E_QBO_SANDBOX_REALM_ID }}
           E2E_GMAIL_TEST_ADDRESS: ${{ secrets.E2E_GMAIL_TEST_ADDRESS }}
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}

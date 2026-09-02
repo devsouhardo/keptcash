@@ -99,6 +99,7 @@ create table payments (
   received_date date not null,
   matched_invoice_id uuid references invoices(id),  -- null = unmatched queue
   matched_by    text check (matched_by in ('exact','human')),
+  payload       jsonb not null default '{}'::jsonb,  -- QBO's raw LinkedTxn, for the matcher
   synced_at     timestamptz not null,
   unique (tenant_id, qbo_id)
 );
