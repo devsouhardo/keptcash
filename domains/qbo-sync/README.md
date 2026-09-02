@@ -17,12 +17,13 @@ loop's #45 backlog line is handed off here. This loop exists because the QBO sur
 the rest of the backend does not: **its bugs are only reachable through real API calls.**
 
 ## Current focus
-#45 — payments + credit-memo sync, `sync_health`, and the manual trigger route (`POST
-/integrations/qbo/sync`). #44 landed (PR #75, commit 4a7ad98); the sandbox is connected and
-syncing.
+#45 is built and proven live (PR #79, open, CI green). Next: the matcher (#31), which consumes the
+`payments.payload` linkage this PR mirrors.
 
 ## Backlog
-- [ ] #45 — Payments + CreditMemos delta sync (upsert by `(tenant_id, qbo_id)`, mirror only);
+- [x] #45 — **done**, PR #79 (open, green): 16 payments + 1 credit note landed live, 0 matched,
+      all 16 carrying `LinkedTxn`. Original scope below.
+- [ ] ~~#45~~ — Payments + CreditMemos delta sync (upsert by `(tenant_id, qbo_id)`, mirror only);
       carry QBO's payment→invoice linkage into the payload jsonb for #31 but do NOT match here;
       write `sync_health` (per-entity counts, last error, staleness) after every run; add
       `POST /integrations/qbo/sync` (manager+); `e2e/tests/qbo-sync.spec.ts` behind
@@ -48,3 +49,10 @@ the stored OAuth token. The probe never reached Intuit: the connected `integrati
 `uv run pytest` wipes the dev database, seeded users, synced data and the encrypted QBO tokens.
 Filed [[pytest-drops-dev-database]]. Reconnecting needs a human Intuit consent, so #45's live
 probe is deferred until then; nothing about #45's code scope changed.
+2026-09-02 | #45 shipped — fixed the dev-db wipe first ([[pytest-drops-dev-database]], PR #78
+merged) so the live evidence could survive, then built payments + credit memos, `sync_health`, and
+`POST /integrations/qbo/sync` TDD-first (47 backend tests). Live sandbox: 29 customers / 31
+invoices / 16 payments / 1 credit note, idempotent across two runs, 0 matched, 16/16 carrying
+QBO's `LinkedTxn` for #31. Two out-of-list changes flagged in PR #79: migration 0005 adding
+`payments.payload` (absent from the baseline **and** `docs/schema.sql` — the spec of record has
+the gap), and `requireQboSandbox()` splitting the Gmail requirement out of the QBO guard.

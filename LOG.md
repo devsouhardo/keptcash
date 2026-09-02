@@ -93,3 +93,16 @@ the dev database including the encrypted QBO OAuth tokens. Filed [[pytest-drops-
 it directly threatens #45's live-sandbox acceptance criterion.
 Refs: domains/qbo-sync/README.md (new), signals/pytest-drops-dev-database.md (new),
 domains/foundation-chain/README.md (updated).
+
+## 2026-09-02 · #45 shipped — QBO payments/credit memos proven live; dev-db wipe fixed · #integrations #ops
+What: Landed PR #78 (dedicated test database — the suite had been dropping the dev schema, wiping
+seeded users and the encrypted QBO tokens on every run) so live evidence could survive, then built
+#45 TDD-first: Payments + CreditMemos delta sync, `sync_health` with verbatim `last_error`, and
+`POST /integrations/qbo/sync` (manager+). PR #79 open and green — live sandbox landed 29 customers
+/ 31 invoices / 16 payments / 1 credit note, idempotent across two runs, 0 matched and 16/16
+carrying QBO's `LinkedTxn` for the matcher (#31). Flagged two necessary out-of-list changes rather
+than making them silently: migration 0005 adds `payments.payload`, which neither the baseline
+schema nor `docs/schema.sql` provided.
+Refs: domains/qbo-sync/README.md (updated), signals/pytest-drops-dev-database.md (actioned),
+evidence/issue-45-live-sync.md, https://github.com/ledgercross-team/ai-cash-recovery/pull/79,
+.../pull/78.
