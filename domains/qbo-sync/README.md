@@ -29,8 +29,8 @@ the `payments.payload` linkage #45 mirrors.
       `POST /integrations/qbo/sync` (manager+); `e2e/tests/qbo-sync.spec.ts` behind
       `requireSandbox()` with a loud skip when creds are absent. Branch `feat/8b-sync-payments`.
       Ships via `/verify` (proof + PR).
-- [ ] Wire `APP_ENCRYPTION_KEY` into GitHub Actions secrets — CI cannot exercise any QBO path
-      without it, so every QBO test is local-only today.
+- [x] Wire `APP_ENCRYPTION_KEY` into GitHub Actions secrets — **done**, PR #80 (3bf9a15); a
+      freshly generated key, not the local dev one.
 - [ ] Revisit the `Accept: application/json` class of bug — audit remaining connectors for
       request headers the mock transport does not assert.
 
@@ -58,3 +58,8 @@ QBO's `LinkedTxn` for #31. Two out-of-list changes flagged in PR #79: migration 
 the gap), and `requireQboSandbox()` splitting the Gmail requirement out of the QBO guard.
 2026-09-02 | #45 merged (PR #79, commit 2d46ad8); #8's parent closed with both sub-issues done.
 Loop's next target is #31 (payment matching), the consumer of `payments.payload`.
+2026-09-02 | closed the three loose ends from #8 (PR #80, 3bf9a15): added a fast `e2e-typecheck`
+CI job so an e2e type error fails a PR — `ci.yml` never typechecked `e2e/` and `mac.yml` only runs
+on push-to-main, which is how #77 landed red; wired `APP_ENCRYPTION_KEY` into Actions as a fresh
+key; and reconciled `docs/schema.sql` with migration 0005's `payments.payload`. Gate proven by
+injecting a deliberate TS2322 and watching it fail.

@@ -106,3 +106,14 @@ schema nor `docs/schema.sql` provided.
 Refs: domains/qbo-sync/README.md (updated), signals/pytest-drops-dev-database.md (actioned),
 evidence/issue-45-live-sync.md, https://github.com/ledgercross-team/ai-cash-recovery/pull/79,
 .../pull/78.
+
+## 2026-09-02 · closed the CI and spec-drift gaps behind #8 · #ops #infra
+What: PR #80 fixed three non-code gaps that had each let a real problem through: `ci.yml` never
+typechecked `e2e/` and `mac.yml` only runs on push-to-main, so an e2e type error could not fail a
+PR (how #77 merged red) — added a stack-free `e2e-typecheck` job, verified it gates by injecting a
+deliberate type error; `APP_ENCRYPTION_KEY` existed nowhere in Actions so no QBO path was
+CI-reachable — set as a repo secret using a freshly generated key, not the local dev one; and
+`docs/schema.sql` lacked `payments.payload` that migration 0005 added, so the spec of record and
+the migrations disagreed.
+Refs: domains/qbo-sync/README.md (updated),
+https://github.com/ledgercross-team/ai-cash-recovery/pull/80.
