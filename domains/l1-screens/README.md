@@ -20,10 +20,11 @@ same spec and assert the rendered text matches it.
 
 ## Current focus
 Wave 1 merged (#12, #14, #46 all closed). Wave 2: **#13 is green in PR #91**, ready to merge.
-**#47 is blocked in draft PR #92** — Clerk's Backend API cannot enroll TOTP on this instance
-(`totp_secret` -> 422 `form_param_unknown`; `POST /users/{id}/totp` -> 405, `allow: DELETE`).
-Needs a human to enable **Authenticator application (TOTP)** in the Clerk Dashboard under
-User & Authentication -> Multi-factor, then re-verification.
+**#47 is at 12/13 specs green in draft PR #92**, and everything is now blocked on ONE Clerk
+setting: MFA is set to **required**, so an unenrolled user is forced to `/sign-in/tasks/setup-mfa`
+and can never reach the app. That breaks every authenticated spec everywhere — local `main` AND
+CI on every branch (#91 went green -> red with no relevant code change). Fix: set Clerk MFA to
+**enabled/optional, not required**.
 
 ## Constraints this loop must respect
 - **One shared stack.** `scripts/dev-local.sh` hardcodes ports 5433/8000/3000 and there is no
@@ -93,3 +94,24 @@ User & Authentication -> Multi-factor, then re-verification.
     - **The first e2e run after `dev-local.sh restart web` is unreliable** (Next compiles routes
       on demand; 48s cold vs 18s warm). Seen twice today, each time a phantom failure in an
       unrelated spec that passed warm. Warm the app before the e2e leg.
+
+2026-09-02 | Clerk MFA enabled -> unblocked enrollment, then broke everything. Sequence worth
+    remembering, because the second half is not obvious:
+    - Enabling MFA made `PATCH /v1/users/{id}` `{totp_secret}` work (was 422). The e2e TOTP
+      helper then passed for real: "an enrolled user completes sign-in with a real computed TOTP
+      code" is green, and the guessed accessible name "Enter verification code" was correct.
+    - But the setting is **required**, not optional. An unenrolled user is redirected to
+      `/sign-in/tasks/setup-mfa` and never reaches the app. Confirmed locally and in CI
+      (22x `setup-mfa` in the failing job log). This broke `main` and every open PR.
+    - **The two designs fight.** #46 deliberately grants a grace window "so onboarding isn't
+      bricked" and #47 shows a banner to not-yet-enrolled users. Both are unreachable if Clerk
+      hard-blocks unenrolled sign-in, making our whole policy layer dead code for interactive
+      users. Clerk should be **optional**; our graduated policy is the enforcement.
+    - Seeded users were left UNENROLLED deliberately: that is the state in which flipping Clerk
+      to optional restores everything instantly (`session.ts` re-enrolls on demand for #47).
+    - `auth.spec.ts` needed the TOTP step too (it signs in itself, bypassing the helper). Now
+      shares one tolerant `completeTotpChallengeIfPresent()` so unenrolled sign-ins don't hang.
+    - Retracted: a `checks.sh` "warm the web routes" fix. Tested it and it does nothing — every
+      authed route 307s to sign-in without compiling. The real cause of the earlier cold-start
+      phantom failures is `checks.sh`'s `pnpm build` rewriting `.next` under the running
+      `next dev`. Proper fix is a separate `distDir` for the build; not attempted yet.
