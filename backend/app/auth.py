@@ -7,6 +7,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -20,6 +21,7 @@ from .tenancy import admin_connection, tenant_connection
 
 DEFAULT_CLERK_API_URL = "https://api.clerk.com"
 DEFAULT_JWKS_CACHE_TTL_SECONDS = 3600
+DEFAULT_MFA_GRACE_DAYS = 7
 # httpx + python-jose keeps the verification path explicit and lightweight; the
 # Clerk SDK would add implicit configuration and network behavior to this boundary.
 
@@ -276,13 +278,43 @@ def _existing_user(
 ) -> tuple[Any, ...] | None:
     return conn.execute(
         """
-        select u.id, u.tenant_id, u.clerk_user_id, u.email, r.clerk_role
+        select u.id, u.tenant_id, u.clerk_user_id, u.email, r.clerk_role,
+               u.mfa_enrolled, u.created_at
         from users u
         join roles r on r.id = u.role_id and r.tenant_id = u.tenant_id
         where u.tenant_id = %s and u.clerk_user_id = %s
         """,
         (tenant_id, clerk_user_id),
     ).fetchone()
+
+
+def _mfa_grace_days(tenant_settings: Mapping[str, Any]) -> int:
+    value = tenant_settings.get("mfa_grace_days", DEFAULT_MFA_GRACE_DAYS)
+    return value if isinstance(value, int) and value >= 0 else DEFAULT_MFA_GRACE_DAYS
+
+
+def _enforce_mfa_policy(
+    conn: psycopg.Connection[Any], tenant_id: UUID, mfa_enrolled: bool, created_at: datetime
+) -> None:
+    """Raise 403 `mfa_required` once the tenant's grace period has elapsed.
+
+    Grace is measured from user-mirror creation so onboarding is not bricked
+    before Clerk's enrollment flow (or the #43 webhook mirroring it) runs.
+    """
+
+    if mfa_enrolled:
+        return
+    settings_row = conn.execute(
+        "select settings from tenants where id = %s", (tenant_id,)
+    ).fetchone()
+    settings = settings_row[0] if settings_row and isinstance(settings_row[0], dict) else {}
+    deadline = created_at + timedelta(days=_mfa_grace_days(settings))
+    if datetime.now(UTC) < deadline:
+        return
+    raise HTTPException(
+        status_code=403,
+        detail={"code": "mfa_required", "deadline": deadline.isoformat()},
+    )
 
 
 def _mirror_user(
@@ -302,16 +334,16 @@ def _mirror_user(
             if role_row is None:
                 raise AuthenticationError("Unknown Clerk organization role")
 
-            row = conn.execute(
+            inserted = conn.execute(
                 """
                 insert into users (tenant_id, clerk_user_id, email, role_id)
                 values (%s, %s, %s, %s)
                 on conflict (clerk_user_id) do nothing
-                returning id, tenant_id, clerk_user_id, email
+                returning id
                 """,
                 (tenant_id, clerk_user_id, email, role_row[0]),
             ).fetchone()
-            if row is not None:
+            if inserted is not None:
                 conn.execute(
                     """
                     insert into audit_log
@@ -321,7 +353,7 @@ def _mirror_user(
                     (
                         tenant_id,
                         "user_mirror_provisioned",
-                        row[0],
+                        inserted[0],
                         None,
                         Jsonb(
                             {
@@ -333,14 +365,15 @@ def _mirror_user(
                         ),
                     ),
                 )
-                row = (*row, org_role)
-            else:
-                row = _existing_user(conn, tenant_id, clerk_user_id)
-                if row is None:
-                    raise AuthenticationError("Unable to provision Clerk user mirror")
+            # Re-fetch either way, normalizing to the same row shape as the
+            # existing-user branch below (also covers the on-conflict race).
+            row = _existing_user(conn, tenant_id, clerk_user_id)
+            if row is None:
+                raise AuthenticationError("Unable to provision Clerk user mirror")
         elif row[4] != org_role:
             raise AuthenticationError("Clerk organization role does not match user mirror")
 
+        _enforce_mfa_policy(conn, tenant_id, row[5], row[6])
         return CurrentUser(
             id=row[0],
             tenant_id=row[1],
@@ -365,6 +398,20 @@ def current_user(
     except (AuthenticationError, JWTError, KeyError, TypeError, ValueError, psycopg.Error) as exc:
         raise _unauthorized() from exc
     request.state.tenant_id = user.tenant_id
+    return user
+
+
+def require_mfa(user: CurrentUser = Depends(current_user)) -> CurrentUser:  # noqa: B008
+    """The MFA policy gate, in name, for every route except the Clerk webhook.
+
+    `current_user` is the one dependency every non-webhook route already
+    resolves (directly, or via `require_role`), so it enforces the grace/403
+    check itself before returning — see `_enforce_mfa_policy`. This wrapper
+    gives that enforcement an explicit, importable name without needing a
+    per-route `dependencies=[...]` edit anywhere else. The Clerk webhook route
+    never depends on `current_user`, so it is exempt without special-casing.
+    """
+
     return user
 
 
