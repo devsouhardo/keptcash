@@ -20,11 +20,9 @@ same spec and assert the rendered text matches it.
 
 ## Current focus
 Wave 1 merged (#12, #14, #46 all closed). Wave 2: **#13 is green in PR #91**, ready to merge.
-**#47 is at 12/13 specs green in draft PR #92**, and everything is now blocked on ONE Clerk
-setting: MFA is set to **required**, so an unenrolled user is forced to `/sign-in/tasks/setup-mfa`
-and can never reach the app. That breaks every authenticated spec everywhere — local `main` AND
-CI on every branch (#91 went green -> red with no relevant code change). Fix: set Clerk MFA to
-**enabled/optional, not required**.
+Clerk MFA is now **enabled but not required**, which unblocked everything. **#91 (#13) and
+#92 (#47) are both green on all four checks and ready to merge.** Recommended order: **#92 then
+#91** — see the enrollment coupling below. Merging #47 also closes the #15 parent.
 
 ## Constraints this loop must respect
 - **One shared stack.** `scripts/dev-local.sh` hardcodes ports 5433/8000/3000 and there is no
@@ -47,7 +45,7 @@ CI on every branch (#91 went green -> red with no relevant code change). Fix: se
 - [x] #13 — **PR #91**, green. invoices list + detail. ~~Blocked on #12~~ for `frontend/lib/money.ts`; its own file
       list does not include that util and the issue forbids a second conversion site.
       Branch `feat/13-invoices-ui`.
-- [~] #47 — **draft PR #92**, blocked on the Clerk Dashboard MFA setting (see Current focus). Branch `feat/47-mfa-ui`.
+- [x] #47 — **PR #92**, green. Clerk MFA surfaces + e2e TOTP helper. Closes #15 with #46. Branch `feat/47-mfa-ui`.
 - [ ] #15 — parent only; closes when #46 and #47 are both merged. Its hand-rolled pyotp plan is
       superseded: MFA is Clerk's.
 
@@ -115,3 +113,24 @@ CI on every branch (#91 went green -> red with no relevant code change). Fix: se
       authed route 307s to sign-in without compiling. The real cause of the earlier cold-start
       phantom failures is `checks.sh`'s `pnpm build` rewriting `.next` under the running
       `next dev`. Proper fix is a separate `distDir` for the build; not attempted yet.
+
+2026-09-02 | Clerk set to optional -> wave 2 finished. Both PRs green.
+    - Proven live: enrolled TOTP sign-in with a real computed code, and the grace-expired banner
+      ("Two-factor required by Aug 10, 2026 ... set it up in Settings"), deadline taken from the
+      API's own 403 payload.
+    - **Enrollment is shared, cross-branch state.** `session.ts` enrols the seeded Clerk users, so
+      the moment #47's suite runs ANYWHERE — including CI — every branch lacking the TOTP handler
+      breaks. That is what turned #91 and `main` red mid-session. Merge **#92 before #91**, and
+      expect `main` to need #47 present before any #47 run happens against it. Seeded users are
+      currently left UNENROLLED; `session.ts` re-enrols on demand.
+    - `E2E_TOTP_SECRET` had to be added as a **GitHub Actions repo secret** and wired into
+      `ci.yml`'s e2e env — Doppler alone does not reach CI. Without it every authenticated spec
+      fails at login with a clear message, which is how it was found.
+    - Second verification-only defect this wave: the dashboard rendered a 403 `mfa_required` as
+      "API unavailable · Try again when the API is online", i.e. it reported a healthy API as an
+      outage. Now reads "Two-factor required · the API is healthy; it is refusing this account
+      until MFA is enrolled." Pattern worth noting: **both defects found this wave were honest
+      code with dishonest user-facing text**, and only looking at the rendered screen caught them.
+    - Root cause of the cold-start flakiness confirmed by accident: running `pnpm build` in
+      `frontend/` while `next dev` is live rewrites `.next` underneath it (`12 passed (54.2s)`
+      cold vs `13 passed (27.0s)` warm). Fix is a separate `distDir` for the build. Not done.
