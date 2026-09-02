@@ -1,32 +1,68 @@
 import { auth } from "@clerk/nextjs/server";
+import Link from "next/link";
 import { serverApiFetch } from "@/lib/api-server";
+import { formatCents } from "@/lib/money";
 
 type CurrentUser = {
   email: string;
   clerk_role: string;
 };
 
-const metrics = [
-  ["Total AR", "—"],
-  ["Overdue", "—"],
-  ["Recovered", "—"],
+type AgingBuckets = {
+  "0-30": number;
+  "31-60": number;
+  "61-90": number;
+  "90+": number;
+};
+
+type DashboardMetrics = {
+  total_ar_cents: number;
+  current_cents: number;
+  overdue_cents: number;
+  aging_buckets: AgingBuckets;
+  recovered_cents: number;
+  dso_days: number;
+  as_of: string;
+};
+
+const BUCKET_LABELS: Array<keyof AgingBuckets> = ["0-30", "31-60", "61-90", "90+"];
+
+// Fields the planning pack lists for this screen but whose data lands with a
+// later issue (recovery-rate attribution is #32; cases/promises/drafts have
+// their own tables still to come). They render as placeholders, never as a
+// fabricated number, and never get silently dropped from the layout.
+const PENDING_METRICS = [
+  ["Recovery rate", "—"],
   ["Active cases", "—"],
-  ["0–30 days", "—"],
-  ["31–60 days", "—"],
-  ["61–90 days", "—"],
-  ["90+ days", "—"],
+  ["Open promises", "—"],
+  ["Drafts awaiting send", "—"],
 ] as const;
 
 export default async function DashboardPage() {
   const { getToken } = await auth();
-  let identity: CurrentUser | null = null;
 
+  let identity: CurrentUser | null = null;
   try {
     identity = await serverApiFetch<CurrentUser>("/me", getToken);
   } catch {
     // The dashboard remains useful while the API is starting; the status below makes
     // the failed dependency visible without exposing response details to the browser.
   }
+
+  let metrics: DashboardMetrics | null = null;
+  try {
+    metrics = await serverApiFetch<DashboardMetrics>("/dashboard", getToken);
+  } catch {
+    metrics = null;
+  }
+
+  // No `invoices synced` flag exists on this payload (see #10's contract), so an
+  // all-zero total AR is the only signal available: it is true both for a tenant
+  // that has never synced and (rarer) one that is fully collected with no credit
+  // sales in the trailing DSO window. Either way there is nothing to chart, so
+  // pointing at Integrations beats drawing a zero-width bar chart.
+  const hasData = metrics !== null && metrics.total_ar_cents > 0;
+  const maxBucket = metrics ? Math.max(...BUCKET_LABELS.map((label) => metrics.aging_buckets[label])) : 0;
 
   return (
     <main className="workspace">
@@ -36,14 +72,83 @@ export default async function DashboardPage() {
           <p>Accounts receivable recovery at a glance.</p>
         </div>
       </header>
-      <dl className="dashboard-grid" aria-label="Recovery metrics">
-        {metrics.map(([label, value]) => (
-          <div className="metric" key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
+
+      {metrics === null ? (
+        <p style={{ marginTop: 28, color: "#a4a4a4" }} data-testid="dashboard-error">
+          Dashboard data is unavailable. Try again shortly.
+        </p>
+      ) : !hasData ? (
+        <div style={{ marginTop: 28 }} data-testid="dashboard-empty">
+          <p style={{ margin: "0 0 8px" }}>No invoices synced yet.</p>
+          <Link href="/integrations">Connect a source in Integrations</Link>
+        </div>
+      ) : (
+        <>
+          <dl className="dashboard-grid" aria-label="Recovery metrics">
+            <div className="metric">
+              <dt>Total AR</dt>
+              <dd data-testid="kpi-total-ar">{formatCents(metrics.total_ar_cents)}</dd>
+            </div>
+            <div className="metric">
+              <dt>Current</dt>
+              <dd data-testid="kpi-current">{formatCents(metrics.current_cents)}</dd>
+            </div>
+            <div className="metric">
+              <dt>Overdue</dt>
+              <dd data-testid="kpi-overdue">{formatCents(metrics.overdue_cents)}</dd>
+            </div>
+            <div className="metric">
+              <dt>Recovered</dt>
+              <dd data-testid="kpi-recovered">{formatCents(metrics.recovered_cents)}</dd>
+            </div>
+            <div className="metric">
+              <dt>DSO</dt>
+              <dd data-testid="kpi-dso">{metrics.dso_days} days</dd>
+            </div>
+            {PENDING_METRICS.map(([label, value]) => (
+              <div className="metric" key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+
+          <section aria-label="Aging buckets" style={{ marginTop: 28 }}>
+            <h2 style={{ margin: "0 0 12px", fontSize: 13, fontWeight: 400, color: "#a4a4a4" }}>
+              Aging (overdue balance)
+            </h2>
+            <div style={{ display: "grid", gap: 8 }}>
+              {BUCKET_LABELS.map((label) => {
+                const cents = metrics.aging_buckets[label];
+                const widthPct = maxBucket > 0 ? (cents / maxBucket) * 100 : 0;
+                return (
+                  <div
+                    key={label}
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "56px 1fr 110px",
+                      alignItems: "center",
+                      gap: 12,
+                    }}
+                  >
+                    <span style={{ color: "#a4a4a4", fontSize: 13 }}>{label}</span>
+                    <div style={{ background: "#111", border: "1px solid #242424", height: 18 }}>
+                      <div style={{ width: `${widthPct}%`, height: "100%", background: "#fff" }} />
+                    </div>
+                    <span
+                      style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}
+                      data-testid={`aging-bucket-${label}`}
+                    >
+                      {formatCents(cents)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </>
+      )}
+
       <p className="api-status" data-testid="api-status">
         <strong>{identity ? "API connected" : "API unavailable"}</strong>
         {identity ? ` · ${identity.email} · ${identity.clerk_role}` : " · Try again when the API is online."}
