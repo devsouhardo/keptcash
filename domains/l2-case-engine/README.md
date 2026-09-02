@@ -15,7 +15,7 @@ from [[qbo-sync]]. Produces: one merged PR per issue, evidence in `evidence/`, a
 per run.
 
 ## Current focus
-#17 case opener — PR open. Next: #18 LLM abstraction.
+#18 LLM abstraction — PR open (live smoke pending an `ANTHROPIC_API_KEY` in Doppler). Next: #48 rule diagnosis.
 
 ## Constraints this loop must respect
 - Golden rules 3 and 4 are this loop's whole point: the LLM writes prose and labels only, and
@@ -26,8 +26,8 @@ per run.
 
 ## Backlog
 - [x] #16 — **PR #95**, merged. State machine + DB guard.
-- [x] #17 — case opener + `GET /cases` / `GET /cases/{id}`. Branch `feat/17-case-opener`.
-- [ ] #18 — LLM provider abstraction.
+- [x] #17 — **PR #96**, merged. Case opener + `GET /cases` / `GET /cases/{id}`.
+- [x] #18 — LLM provider abstraction (`app/ai/llm.py`). Branch `feat/18-llm`. Live smoke NOT run: no key.
 - [ ] #48 / #49 — rule-based, then LLM-fallback diagnosis (#19 parent).
 - [ ] #50 / #51 — grounding checker, then draft pipeline (#20 parent).
 - [ ] #21 — approval APIs.
@@ -54,3 +54,8 @@ an open dispute are skipped and listed in `integrations.sync_health.open_cases_s
 (state filter + per-state counts, oldest-then-largest order) and `GET /cases/{id}`. Proven on the dev
 stack: seeded one overdue invoice, enqueued one job, the real worker opened the case; authed API
 returned it.
+2026-09-02 | #18 — `app/ai/llm.py`: `Task` enum → model via env (`LLM_MODEL_*`, defaults in `.env.example`),
+`complete()` on the official `anthropic` SDK (typed errors, `max_retries=1`, `output_config` JSON schema),
+stdlib schema validation → `LLMSchemaError`, `quote_untrusted()` neutralises nested delimiters,
+`load_prompt()` reads versioned `prompts/*.md`. 15 fake-transport tests green. Live smoke skipped:
+**no `ANTHROPIC_API_KEY` in Doppler or the shell** — Siam chose to ship without it; #49/#51 need it.

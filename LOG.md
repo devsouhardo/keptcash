@@ -131,3 +131,8 @@ NEW → DIAGNOSING once per invoice (unique on invoice_id), honours `tenants.set
 skips customers with an open dispute (noted in sync_health), and queues `diagnose_case` for #19.
 `GET /cases` is the priority work queue with per-state counts; `GET /cases/{id}` the detail.
 Refs: domains/l2-case-engine/README.md (updated), evidence/issue-17-cases-api.txt.
+## 2026-09-02 · #18 shipped — LLM provider abstraction · #ai #backend
+What: One `complete(task, system, user, json_schema?)` on the official `anthropic` SDK, task→model
+routing via env, schema-validated JSON output, one retry on 429/5xx, `quote_untrusted()` for customer
+text, versioned prompt files. Fake-transport tests only; live smoke waits on an API key in Doppler.
+Refs: domains/l2-case-engine/README.md (updated).

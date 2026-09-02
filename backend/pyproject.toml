@@ -12,6 +12,7 @@ dependencies = [
     "cryptography>=43.0",
     "python-jose[cryptography]>=3.3.0",
     "svix>=1.0",
+    "anthropic>=1.3.0",
 ]
 
 [dependency-groups]
@@ -30,3 +31,4 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = ["live: hits a real external API; needs creds + RUN_LIVE=1"]
