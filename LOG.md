@@ -117,3 +117,10 @@ CI-reachable — set as a repo secret using a freshly generated key, not the loc
 the migrations disagreed.
 Refs: domains/qbo-sync/README.md (updated),
 https://github.com/ledgercross-team/ai-cash-recovery/pull/80.
+
+## 2026-09-02 · #16 shipped — collection case state machine + DB guard · #engine #backend
+What: Opened the [[l2-case-engine]] loop for M2. `app/engine/state.py` transcribes planning pack
+§10 as one `(state, event) → state` dict with a 13-event enum; `transition()` locks the row,
+moves it, audits before/after. Migration 0006 adds a trigger that rejects any state UPDATE not
+made inside `transition()` — proven against the dev db as superuser. 38 tests cover every edge.
+Refs: domains/l2-case-engine/README.md (new), evidence/issue-16-state-guard.txt.
