@@ -15,7 +15,7 @@ from [[qbo-sync]]. Produces: one merged PR per issue, evidence in `evidence/`, a
 per run.
 
 ## Current focus
-#16 state machine — PR open. Next: #17 case opener.
+#17 case opener — PR open. Next: #18 LLM abstraction.
 
 ## Constraints this loop must respect
 - Golden rules 3 and 4 are this loop's whole point: the LLM writes prose and labels only, and
@@ -25,8 +25,8 @@ per run.
   sync evidence is not reproducible here; case-engine evidence uses seeded rows instead.
 
 ## Backlog
-- [x] #16 — state machine + DB guard. Branch `feat/16-state-machine`.
-- [ ] #17 — case opener + `GET /cases`.
+- [x] #16 — **PR #95**, merged. State machine + DB guard.
+- [x] #17 — case opener + `GET /cases` / `GET /cases/{id}`. Branch `feat/17-case-opener`.
 - [ ] #18 — LLM provider abstraction.
 - [ ] #48 / #49 — rule-based, then LLM-fallback diagnosis (#19 parent).
 - [ ] #50 / #51 — grounding checker, then draft pipeline (#20 parent).
@@ -36,6 +36,7 @@ per run.
 
 ## Evidence & analysis
 `evidence/issue-16-state-guard.txt` — raw `UPDATE collection_cases SET state` rejected on the dev db.
+`evidence/issue-17-cases-api.txt` — authed `GET /cases` + detail returning the case the real worker opened.
 
 ## Metrics
 `metrics/` — none yet.
@@ -47,3 +48,9 @@ flag does not leak past `transition()`, audit row per move). Migration numbered 
 said 0007; there is no 0006). Pre-existing, unrelated: `test_qbo_sync` has two tests that enqueue
 and claim inside one transaction (`run_at` = Python now > transaction `now()`), red on clean
 `main` on this machine too.
+2026-09-02 | #17 — recurring `open_cases` (10 min/tenant): balance > 0, ≥ `min_days_overdue` (default 3)
+past due, no case → insert NEW, audit, enqueue `diagnose_case`, `transition(DIAGNOSED)`. Customers with
+an open dispute are skipped and listed in `integrations.sync_health.open_cases_skipped`. `GET /cases`
+(state filter + per-state counts, oldest-then-largest order) and `GET /cases/{id}`. Proven on the dev
+stack: seeded one overdue invoice, enqueued one job, the real worker opened the case; authed API
+returned it.

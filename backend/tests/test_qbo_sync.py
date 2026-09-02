@@ -211,11 +211,12 @@ def test_qbo_sync_registration_and_decimal_conversion() -> None:
 def test_qbo_sync_is_scheduled_only_for_connected_tenants(
     qbo_sync_fixture: dict[str, Any],
 ) -> None:
-    from app.worker import schedule_tick
+    from app.worker import RECURRING, schedule_tick
 
     tenant_id = qbo_sync_fixture["tenant_id"]
     with tenant_connection(tenant_id) as conn:
-        assert schedule_tick(conn, tenant_id) == 1
+        # One job per recurring kind (qbo_sync + open_cases since #17), never a duplicate.
+        assert schedule_tick(conn, tenant_id) == len(RECURRING)
         assert schedule_tick(conn, tenant_id) == 0
 
     with admin_connection() as conn:

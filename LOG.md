@@ -124,3 +124,10 @@ What: Opened the [[l2-case-engine]] loop for M2. `app/engine/state.py` transcrib
 moves it, audits before/after. Migration 0006 adds a trigger that rejects any state UPDATE not
 made inside `transition()` — proven against the dev db as superuser. 38 tests cover every edge.
 Refs: domains/l2-case-engine/README.md (new), evidence/issue-16-state-guard.txt.
+
+## 2026-09-02 · #17 shipped — case opener + GET /cases · #engine #backend
+What: Overdue invoices now become cases automatically: recurring `open_cases` worker job opens
+NEW → DIAGNOSING once per invoice (unique on invoice_id), honours `tenants.settings.min_days_overdue`,
+skips customers with an open dispute (noted in sync_health), and queues `diagnose_case` for #19.
+`GET /cases` is the priority work queue with per-state counts; `GET /cases/{id}` the detail.
+Refs: domains/l2-case-engine/README.md (updated), evidence/issue-17-cases-api.txt.
