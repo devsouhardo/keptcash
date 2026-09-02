@@ -19,6 +19,10 @@ DEV_USERS = {
     "staff": "staff@dev.example.com",
 }
 ROLE_RANKS = {"staff": 10, "manager": 20, "admin": 30}
+# DEV_USERS is keyed by role, so a second staff account (#47's grace-expired e2e
+# fixture) needs its own constant rather than a restructure of that dict.
+MFA_EXPIRED_USER_EMAIL = "mfa-expired@dev.example.com"
+MFA_EXPIRED_GRACE_DAYS_PAST = 30
 
 
 def _records(payload: object, *, resource: str) -> list[Mapping[str, object]]:
@@ -232,6 +236,45 @@ def _local_mirror(
     return tenant_id
 
 
+def _mirror_mfa_expired_user(tenant_id: UUID, clerk_user_id: str) -> None:
+    """Mirror one extra staff user whose local `created_at` is already past the
+    default MFA grace window, so #47's e2e banner spec has a real fixture to
+    prove `require_mfa`'s 403 — without touching the three role users' grace.
+
+    Idempotent by design: once inserted, the backdated `created_at` is never
+    revisited, so re-running the seed (routine, including in CI) is a no-op
+    for this row.
+    """
+
+    with tenant_connection(tenant_id) as conn:
+        existing = conn.execute(
+            "select id from users where tenant_id = %s and clerk_user_id = %s",
+            (tenant_id, clerk_user_id),
+        ).fetchone()
+        if existing is not None:
+            return
+        role_row = conn.execute(
+            "select id from roles where tenant_id = %s and clerk_role = 'org:staff'",
+            (tenant_id,),
+        ).fetchone()
+        if role_row is None:
+            raise RuntimeError("staff role is not seeded yet")
+        conn.execute(
+            """
+            insert into users (tenant_id, clerk_user_id, email, role_id, created_at)
+            values (%s, %s, %s, %s, now() - make_interval(days => %s))
+            on conflict (clerk_user_id) do nothing
+            """,
+            (
+                tenant_id,
+                clerk_user_id,
+                MFA_EXPIRED_USER_EMAIL,
+                role_row[0],
+                MFA_EXPIRED_GRACE_DAYS_PAST,
+            ),
+        )
+
+
 def seed_dev() -> UUID:
     if os.environ.get("QBO_ENVIRONMENT") == "production":
         raise SystemExit("Refusing to seed while QBO_ENVIRONMENT=production")
@@ -253,10 +296,17 @@ def seed_dev() -> UUID:
         for role_name, user in users.items():
             user_id = _required_string(user.get("id"), label=f"{role_name} user id")
             api.ensure_membership(organization_id, user_id, f"org:{role_name}")
+
+        mfa_expired_user = api.ensure_user(MFA_EXPIRED_USER_EMAIL, password)
+        mfa_expired_user_id = _required_string(
+            mfa_expired_user.get("id"), label="mfa-expired user id"
+        )
+        api.ensure_membership(organization_id, mfa_expired_user_id, "org:staff")
     finally:
         api.close()
 
     tenant_id = _local_mirror(organization, users)
+    _mirror_mfa_expired_user(tenant_id, mfa_expired_user_id)
     print(f"Seeded {DEV_ORGANIZATION_NAME} ({organization_id}); local tenant {tenant_id}")
     return tenant_id
 

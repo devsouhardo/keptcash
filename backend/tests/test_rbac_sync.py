@@ -9,6 +9,7 @@ import json
 import os
 import time
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import psycopg
@@ -330,7 +331,7 @@ def test_dev_seed_reuses_local_mirrors(monkeypatch: pytest.MonkeyPatch) -> None:
     org_id = f"org_seed_test_{uuid4().hex}"
     users = {
         role: {"id": f"user_seed_{role}_{uuid4().hex}"}
-        for role in ("admin", "manager", "staff")
+        for role in ("admin", "manager", "staff", "mfa-expired")
     }
 
     class FakeClerkApi:
@@ -373,6 +374,10 @@ def test_dev_seed_reuses_local_mirrors(monkeypatch: pytest.MonkeyPatch) -> None:
         user_count = conn.execute(
             "select count(*) from users where tenant_id = %s", (first,)
         ).fetchone()[0]
+        mfa_expired_created_at = conn.execute(
+            "select created_at from users where tenant_id = %s and clerk_user_id = %s",
+            (first, users["mfa-expired"]["id"]),
+        ).fetchone()
         conn.execute("delete from users where tenant_id = %s", (first,))
         conn.execute("delete from roles where tenant_id = %s", (first,))
         # audit_log is append-only (issue #5); its rows FK-reference tenants,
@@ -382,4 +387,9 @@ def test_dev_seed_reuses_local_mirrors(monkeypatch: pytest.MonkeyPatch) -> None:
     assert first == second
     assert tenant_count == 1
     assert role_count == 3
-    assert user_count == 3
+    # The three role users, plus #47's grace-expired fixture (mfa-expired@dev.example.com).
+    assert user_count == 4
+    # Backdated past the default 7-day grace on insert; re-running seed_dev()
+    # (the `second` call above) must never touch it once it exists.
+    assert mfa_expired_created_at is not None
+    assert mfa_expired_created_at[0] < datetime.now(UTC) - timedelta(days=7)

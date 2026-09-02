@@ -1,6 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { serverApiFetch } from "@/lib/api-server";
+import { MfaRequiredError } from "@/lib/api";
 import { formatCents } from "@/lib/money";
 
 type CurrentUser = {
@@ -41,10 +42,15 @@ const PENDING_METRICS = [
 export default async function DashboardPage() {
   const { getToken } = await auth();
 
+  // Distinguish "the API refused this user" from "the API is down". A 403
+  // mfa_required is a healthy API enforcing policy; reporting it as an outage
+  // sends an operator to debug infrastructure that is working correctly.
+  let mfaBlocked = false;
   let identity: CurrentUser | null = null;
   try {
     identity = await serverApiFetch<CurrentUser>("/me", getToken);
-  } catch {
+  } catch (error) {
+    if (error instanceof MfaRequiredError) mfaBlocked = true;
     // The dashboard remains useful while the API is starting; the status below makes
     // the failed dependency visible without exposing response details to the browser.
   }
@@ -52,7 +58,8 @@ export default async function DashboardPage() {
   let metrics: DashboardMetrics | null = null;
   try {
     metrics = await serverApiFetch<DashboardMetrics>("/dashboard", getToken);
-  } catch {
+  } catch (error) {
+    if (error instanceof MfaRequiredError) mfaBlocked = true;
     metrics = null;
   }
 
@@ -75,7 +82,9 @@ export default async function DashboardPage() {
 
       {metrics === null ? (
         <p style={{ marginTop: 28, color: "#a4a4a4" }} data-testid="dashboard-error">
-          Dashboard data is unavailable. Try again shortly.
+          {mfaBlocked
+            ? "Dashboard data is hidden until two-factor authentication is set up — see the banner above."
+            : "Dashboard data is unavailable. Try again shortly."}
         </p>
       ) : !hasData ? (
         <div style={{ marginTop: 28 }} data-testid="dashboard-empty">
@@ -150,8 +159,12 @@ export default async function DashboardPage() {
       )}
 
       <p className="api-status" data-testid="api-status">
-        <strong>{identity ? "API connected" : "API unavailable"}</strong>
-        {identity ? ` · ${identity.email} · ${identity.clerk_role}` : " · Try again when the API is online."}
+        <strong>{identity ? "API connected" : mfaBlocked ? "Two-factor required" : "API unavailable"}</strong>
+        {identity
+          ? ` · ${identity.email} · ${identity.clerk_role}`
+          : mfaBlocked
+            ? " · the API is healthy; it is refusing this account until MFA is enrolled."
+            : " · Try again when the API is online."}
       </p>
     </main>
   );

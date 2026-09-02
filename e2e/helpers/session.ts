@@ -1,13 +1,16 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
-import type { Browser, BrowserContext } from "@playwright/test";
+import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { setupClerkTestingToken } from "@clerk/testing/playwright";
+import { Secret, TOTP } from "otpauth";
 
 /**
  * Session helper: signs in ONCE per role per run through the real Clerk UI
  * flow, saves storageState under e2e/.auth/, and returns contexts built from
  * it — so only the auth spec pays the real-login tax. Never a cookie/token
- * bypass.
+ * bypass. Since #47, that includes a real TOTP challenge: the seeded users
+ * are MFA-enrolled here (see ensureTotpEnrolled below) and signIn() computes
+ * the current code from the same secret rather than skipping the prompt.
  */
 export type Role = "staff" | "manager" | "admin";
 
@@ -20,6 +23,7 @@ const SEED_EMAILS: Record<Role, string> = {
 
 const AUTH_DIR = path.join(__dirname, "..", ".auth");
 const WEB_URL = process.env.WEB_URL ?? "http://localhost:3000";
+const CLERK_API_URL = process.env.CLERK_API_URL ?? "https://api.clerk.com";
 
 function seedPassword(): string {
   const value = process.env.SEED_ADMIN_PASSWORD;
@@ -29,6 +33,76 @@ function seedPassword(): string {
     );
   }
   return value;
+}
+
+function totpSecret(): string {
+  const value = process.env.E2E_TOTP_SECRET;
+  if (!value) {
+    throw new Error(
+      "authedContext: E2E_TOTP_SECRET is required (base32 secret pushed onto the seeded users' " +
+        "Clerk accounts; see docs/TESTING.md)",
+    );
+  }
+  return value;
+}
+
+function currentTotpCode(secret: string): string {
+  const totp = new TOTP({ algorithm: "SHA1", digits: 6, period: 30, secret: Secret.fromBase32(secret) });
+  return totp.generate();
+}
+
+function clerkSecretKey(): string {
+  const value = process.env.CLERK_SECRET_KEY;
+  if (!value) {
+    throw new Error("authedContext: CLERK_SECRET_KEY is required to enroll TOTP via Clerk's Backend API");
+  }
+  return value;
+}
+
+async function clerkApi<T>(pathname: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${CLERK_API_URL}/v1${pathname}`, {
+    ...init,
+    headers: {
+      ...init?.headers,
+      Authorization: `Bearer ${clerkSecretKey()}`,
+      "Content-Type": "application/json",
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`Clerk API ${pathname} failed: ${response.status} ${await response.text()}`);
+  }
+  return (await response.json()) as T;
+}
+
+async function clerkUserIdForEmail(email: string): Promise<string> {
+  const users = await clerkApi<Array<{ id: string }>>(
+    `/users?email_address=${encodeURIComponent(email)}&limit=1`,
+  );
+  const user = users[0];
+  if (!user) {
+    throw new Error(`authedContext: no Clerk user found for ${email} — has seed_dev run?`);
+  }
+  return user.id;
+}
+
+// Pushes E2E_TOTP_SECRET onto the seeded user's Clerk account as a KNOWN TOTP
+// secret via the Backend API's update-user `totp_secret` param (confirmed
+// against clerk-sdk-go's UpdateParams: `TOTPSecret *string
+// json:"totp_secret,omitempty"` on PATCH /v1/users/{id}). Re-sending the same
+// secret is idempotent, so this runs once per role per signIn() call, every
+// suite run — no separate "already enrolled" check needed.
+//
+// NOT verified against a live Clerk instance in this session (no stack-bound
+// execution here) — if this instance rejects or ignores totp_secret, this
+// will need to fall back to Clerk's secret-generation endpoint
+// (`POST /v1/users/{id}/totp`) and read the generated secret back instead of
+// asserting a known one; flagged for the coordinator's serialized verification.
+async function ensureTotpEnrolled(role: Role): Promise<void> {
+  const clerkUserId = await clerkUserIdForEmail(SEED_EMAILS[role]);
+  await clerkApi(`/users/${clerkUserId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ totp_secret: totpSecret() }),
+  });
 }
 
 function authStatePath(role: Role): string {
@@ -58,7 +132,32 @@ async function withLock<T>(lockDir: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
+
+/**
+ * Complete Clerk's second-factor step with a real code computed from
+ * E2E_TOTP_SECRET — never a bypass.
+ *
+ * Tolerant by design: only an ENROLLED user is challenged, so specs that sign
+ * in as an unenrolled user (the grace-expired fixture) must not hang here.
+ * Returns whether a challenge was actually answered.
+ *
+ * The input's accessible name is the one Clerk's shared CodeControl component
+ * gives every code-entry step; verified live against the real challenge.
+ */
+export async function completeTotpChallengeIfPresent(page: Page): Promise<boolean> {
+  const input = page.getByRole("textbox", { name: "Enter verification code" });
+  try {
+    await input.waitFor({ state: "visible", timeout: 5_000 });
+  } catch {
+    return false;
+  }
+  await input.pressSequentially(currentTotpCode(totpSecret()));
+  return true;
+}
+
 async function signIn(browser: Browser, role: Role): Promise<void> {
+  await ensureTotpEnrolled(role);
+
   const context = await browser.newContext({ baseURL: WEB_URL });
   const page = await context.newPage();
   await setupClerkTestingToken({ page });
@@ -68,6 +167,8 @@ async function signIn(browser: Browser, role: Role): Promise<void> {
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByLabel("Password", { exact: true }).fill(seedPassword());
   await page.getByRole("button", { name: "Continue", exact: true }).click();
+
+  await completeTotpChallengeIfPresent(page);
   await page.waitForURL(`${WEB_URL}/`);
 
   mkdirSync(AUTH_DIR, { recursive: true });

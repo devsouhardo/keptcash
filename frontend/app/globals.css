@@ -24,6 +24,21 @@ a {
   color: inherit;
 }
 
+.mfa-banner {
+  width: 100%;
+  background: #3a2a00;
+  border-bottom: 1px solid #6b4e00;
+  color: #ffd166;
+  padding: 12px 32px;
+  font-size: 14px;
+}
+
+.mfa-banner a {
+  color: #fff;
+  font-weight: 650;
+  text-decoration: underline;
+}
+
 .shell {
   display: grid;
   grid-template-columns: 224px minmax(0, 1fr);
@@ -217,6 +232,10 @@ a {
   }
 
   .topbar {
+    padding: 12px 18px;
+  }
+
+  .mfa-banner {
     padding: 12px 18px;
   }
 

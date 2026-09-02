@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { setupClerkTestingToken } from "@clerk/testing/playwright";
+import { completeTotpChallengeIfPresent } from "../helpers/session";
 
 // Needs CLERK_SECRET_KEY + NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY (Doppler project
 // `keptcash`, or .env) and SEED_ADMIN_PASSWORD for the seeded admin created by
@@ -21,6 +22,11 @@ test("seeded admin signs in through the real UI and reaches an authenticated API
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByLabel("Password", { exact: true }).fill(seedPassword());
   await page.getByRole("button", { name: "Continue", exact: true }).click();
+
+  // The seeded admin is TOTP-enrolled since #47, so Clerk challenges for a
+  // second factor here. Shared with authedContext so there is one
+  // implementation of the challenge, and it is a real computed code.
+  await completeTotpChallengeIfPresent(page);
 
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
