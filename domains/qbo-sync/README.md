@@ -17,11 +17,11 @@ loop's #45 backlog line is handed off here. This loop exists because the QBO sur
 the rest of the backend does not: **its bugs are only reachable through real API calls.**
 
 ## Current focus
-#45 is built and proven live (PR #79, open, CI green). Next: the matcher (#31), which consumes the
-`payments.payload` linkage this PR mirrors.
+#8 is complete — #44 and #45 both merged, parent closed. Next: the matcher (#31), which consumes
+the `payments.payload` linkage #45 mirrors.
 
 ## Backlog
-- [x] #45 — **done**, PR #79 (open, green): 16 payments + 1 credit note landed live, 0 matched,
+- [x] #45 — **done**, PR #79 merged (2d46ad8): 16 payments + 1 credit note landed live, 0 matched,
       all 16 carrying `LinkedTxn`. Original scope below.
 - [ ] ~~#45~~ — Payments + CreditMemos delta sync (upsert by `(tenant_id, qbo_id)`, mirror only);
       carry QBO's payment→invoice linkage into the payload jsonb for #31 but do NOT match here;
@@ -56,3 +56,5 @@ invoices / 16 payments / 1 credit note, idempotent across two runs, 0 matched, 1
 QBO's `LinkedTxn` for #31. Two out-of-list changes flagged in PR #79: migration 0005 adding
 `payments.payload` (absent from the baseline **and** `docs/schema.sql` — the spec of record has
 the gap), and `requireQboSandbox()` splitting the Gmail requirement out of the QBO guard.
+2026-09-02 | #45 merged (PR #79, commit 2d46ad8); #8's parent closed with both sub-issues done.
+Loop's next target is #31 (payment matching), the consumer of `payments.payload`.
