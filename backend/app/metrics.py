@@ -63,8 +63,13 @@ def _is_outstanding(invoice: InvoiceRow) -> bool:
     return invoice.balance_cents > 0
 
 
-def _bucket_label(overdue: int) -> str | None:
-    """Return the aging bucket for a day count, or None when not yet overdue."""
+def bucket_label(overdue: int) -> str | None:
+    """Return the aging bucket for a day count, or None when not yet overdue.
+
+    Public because it is the single definition of a bucket boundary in the
+    codebase — `routes/invoices.py` classifies rows with it so the list screen
+    and the dashboard can never disagree about what "31-60" means.
+    """
 
     if overdue <= 0:
         return None
@@ -84,7 +89,7 @@ def aging_buckets(invoices: list[InvoiceRow], as_of: date) -> dict[str, int]:
     for invoice in invoices:
         if not _is_outstanding(invoice):
             continue
-        label = _bucket_label(days_overdue(invoice, as_of))
+        label = bucket_label(days_overdue(invoice, as_of))
         if label is not None:
             buckets[label] += invoice.balance_cents
     return buckets

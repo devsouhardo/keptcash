@@ -8,6 +8,7 @@ from .connectors.gmail import router as gmail_router
 from .connectors.qbo import router as qbo_router
 from .db import db_ok
 from .metrics import DSO_PERIOD_DAYS, InvoiceRow, dashboard_metrics
+from .routes.invoices import router as invoices_router
 from .tenancy import tenant_connection
 from .webhooks import router as webhook_router
 
@@ -16,6 +17,7 @@ app.include_router(audit_router)
 app.include_router(qbo_router)
 app.include_router(gmail_router)
 app.include_router(webhook_router)
+app.include_router(invoices_router)
 
 
 @app.get("/healthz")
