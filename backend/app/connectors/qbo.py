@@ -25,6 +25,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..audit import audit
 from ..auth import CurrentUser, current_user, require_role
+from ..queue import enqueue
 from ..tenancy import tenant_connection
 
 QBO_AUTHORIZE_URL = "https://appcenter.intuit.com/connect/oauth2"
@@ -323,6 +324,28 @@ def qbo_callback(
         raise HTTPException(status_code=503, detail="Unable to save QBO connection") from exc
 
     return {"provider": "qbo", "status": "connected"}
+
+
+@router.post("/integrations/qbo/sync", status_code=202)
+def trigger_qbo_sync(
+    user: CurrentUser = Depends(require_role("manager")),  # noqa: B008
+) -> dict[str, str]:
+    """Enqueue an immediate QBO sync for the caller's tenant (manager+)."""
+
+    with tenant_connection(user.tenant_id) as conn:
+        connected = conn.execute(
+            """
+            select 1
+            from integrations
+            where tenant_id = %s and provider = 'qbo' and status = 'connected'
+            limit 1
+            """,
+            (user.tenant_id,),
+        ).fetchone()
+        if connected is None:
+            raise HTTPException(status_code=409, detail="QuickBooks is not connected")
+        enqueue(conn, "qbo_sync", {}, user.tenant_id)
+    return {"status": "queued"}
 
 
 @router.get("/integrations")

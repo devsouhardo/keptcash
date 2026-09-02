@@ -12,6 +12,7 @@ from uuid import UUID
 
 import httpx
 import psycopg
+from psycopg.types.json import Jsonb
 
 from ..queue import Job
 from . import qbo as qbo_connector
@@ -284,6 +285,134 @@ def _upsert_invoice(
     )
 
 
+def _payment_values(
+    row: Mapping[str, object],
+) -> tuple[str, str, int, date, dict[str, object]]:
+    qbo_id = _required_text(row.get("Id"))
+    customer_ref = row.get("CustomerRef")
+    if not isinstance(customer_ref, Mapping):
+        raise QBOSyncError("QBO payment is missing its customer reference")
+    customer_qbo_id = _required_text(customer_ref.get("value"))
+    amount_cents = decimal_to_cents(row.get("TotalAmt"))
+    received_date = _date(row.get("TxnDate"))
+    # QBO links a payment to the invoices it settles. Mirror that linkage for
+    # the matcher (#31); matching is explicitly NOT done here.
+    lines = row.get("Line")
+    linked: list[dict[str, object]] = []
+    if isinstance(lines, list):
+        for line in lines:
+            if not isinstance(line, Mapping):
+                continue
+            txns = line.get("LinkedTxn")
+            if not isinstance(txns, list):
+                continue
+            for txn in txns:
+                if isinstance(txn, Mapping):
+                    linked.append(dict(txn))
+    return qbo_id, customer_qbo_id, amount_cents, received_date, {"LinkedTxn": linked}
+
+
+def _credit_note_values(
+    row: Mapping[str, object],
+) -> tuple[str, str, int, str | None, date]:
+    qbo_id = _required_text(row.get("Id"))
+    customer_ref = row.get("CustomerRef")
+    if not isinstance(customer_ref, Mapping):
+        raise QBOSyncError("QBO credit memo is missing its customer reference")
+    customer_qbo_id = _required_text(customer_ref.get("value"))
+    amount_cents = decimal_to_cents(row.get("TotalAmt"))
+    reason = _optional_text(row.get("PrivateNote"))
+    issued_date = _date(row.get("TxnDate"))
+    return qbo_id, customer_qbo_id, amount_cents, reason, issued_date
+
+
+def _upsert_payment(
+    conn: psycopg.Connection[Any],
+    tenant_id: UUID,
+    customer_id: UUID | None,
+    row: Mapping[str, object],
+    synced_at: datetime,
+) -> None:
+    qbo_id, _customer_qbo_id, amount_cents, received_date, payload = _payment_values(row)
+    conn.execute(
+        """
+        insert into payments (
+          tenant_id, customer_id, qbo_id, amount_cents, received_date, payload, synced_at
+        )
+        values (%s, %s, %s, %s, %s, %s, %s)
+        on conflict (tenant_id, qbo_id) do update
+          set customer_id = excluded.customer_id,
+              amount_cents = excluded.amount_cents,
+              received_date = excluded.received_date,
+              payload = excluded.payload,
+              synced_at = excluded.synced_at
+          where payments.customer_id is distinct from excluded.customer_id
+             or payments.amount_cents is distinct from excluded.amount_cents
+             or payments.received_date is distinct from excluded.received_date
+             or payments.payload is distinct from excluded.payload
+        """,
+        (tenant_id, customer_id, qbo_id, amount_cents, received_date, Jsonb(payload), synced_at),
+    )
+
+
+def _upsert_credit_note(
+    conn: psycopg.Connection[Any],
+    tenant_id: UUID,
+    customer_id: UUID | None,
+    row: Mapping[str, object],
+    synced_at: datetime,
+) -> None:
+    qbo_id, _customer_qbo_id, amount_cents, reason, issued_date = _credit_note_values(row)
+    conn.execute(
+        """
+        insert into credit_notes (
+          tenant_id, customer_id, qbo_id, amount_cents, reason, issued_date, synced_at
+        )
+        values (%s, %s, %s, %s, %s, %s, %s)
+        on conflict (tenant_id, qbo_id) do update
+          set customer_id = excluded.customer_id,
+              amount_cents = excluded.amount_cents,
+              reason = excluded.reason,
+              issued_date = excluded.issued_date,
+              synced_at = excluded.synced_at
+          where credit_notes.customer_id is distinct from excluded.customer_id
+             or credit_notes.amount_cents is distinct from excluded.amount_cents
+             or credit_notes.reason is distinct from excluded.reason
+             or credit_notes.issued_date is distinct from excluded.issued_date
+        """,
+        (tenant_id, customer_id, qbo_id, amount_cents, reason, issued_date, synced_at),
+    )
+
+
+def _write_sync_health(
+    conn: psycopg.Connection[Any],
+    tenant_id: UUID,
+    *,
+    run_at: datetime,
+    counts: Mapping[str, int] | None = None,
+    error: str | None = None,
+) -> None:
+    """Record the outcome of a sync run.
+
+    Errors are stored verbatim — the sync-health screen (#14) renders them.
+    """
+    health: dict[str, object] = {
+        "last_run_at": run_at.isoformat(),
+        "counts": dict(counts or {}),
+        "last_error": error,
+    }
+    if error is None:
+        health["last_success_at"] = run_at.isoformat()
+    conn.execute(
+        """
+        update integrations
+        set sync_health = coalesce(sync_health, '{}'::jsonb) || %s::jsonb
+        where tenant_id = %s and provider = 'qbo'
+        """,
+        (Jsonb(health), tenant_id),
+    )
+
+
 def _realm_id(conn: psycopg.Connection[Any], tenant_id: UUID) -> str:
     row = conn.execute(
         """
@@ -303,7 +432,27 @@ def _realm_id(conn: psycopg.Connection[Any], tenant_id: UUID) -> str:
 
 
 def qbo_sync(conn: psycopg.Connection[Any], job: Job) -> None:
-    """Sync changed customers and invoices for one tenant-scoped worker job."""
+    """Sync one tenant's QBO data, recording the outcome in sync_health.
+
+    Failures are written to `sync_health.last_error` verbatim (the sync-health
+    screen renders them) and then re-raised, so the worker queue's retry
+    machinery stays the single retry policy.
+    """
+
+    try:
+        _run_qbo_sync(conn, job)
+    except Exception as error:
+        _write_sync_health(
+            conn,
+            job.tenant_id,
+            run_at=datetime.now(UTC),
+            error=f"{type(error).__name__}: {error}",
+        )
+        raise
+
+
+def _run_qbo_sync(conn: psycopg.Connection[Any], job: Job) -> None:
+    """Sync changed customers, invoices, payments and credit memos."""
 
     tenant_id = job.tenant_id
     integration = conn.execute(
@@ -337,6 +486,8 @@ def qbo_sync(conn: psycopg.Connection[Any], job: Job) -> None:
     ) as client:
         customers = _query(client, realm_id, "Customer", last_sync_at)
         invoices = _query(client, realm_id, "Invoice", last_sync_at)
+        payments = _query(client, realm_id, "Payment", last_sync_at)
+        credit_notes = _query(client, realm_id, "CreditMemo", last_sync_at)
         customer_rows: dict[str, dict[str, object]] = {}
         local_customer_ids: dict[str, UUID] = {}
         for customer in customers:
@@ -396,6 +547,20 @@ def qbo_sync(conn: psycopg.Connection[Any], job: Job) -> None:
                 raise QBOSyncError("QBO invoice customer was not resolved")
             _upsert_invoice(conn, tenant_id, customer_id, invoice, synced_at)
 
+        for payment in payments:
+            _, customer_qbo_id, _, _, _ = _payment_values(payment)
+            customer_id = customer_ids.get(customer_qbo_id) or _local_customer(
+                conn, tenant_id, customer_qbo_id
+            )
+            _upsert_payment(conn, tenant_id, customer_id, payment, synced_at)
+
+        for credit_note in credit_notes:
+            _, customer_qbo_id, _, _, _ = _credit_note_values(credit_note)
+            customer_id = customer_ids.get(customer_qbo_id) or _local_customer(
+                conn, tenant_id, customer_qbo_id
+            )
+            _upsert_credit_note(conn, tenant_id, customer_id, credit_note, synced_at)
+
     conn.execute(
         """
         update integrations
@@ -403,4 +568,15 @@ def qbo_sync(conn: psycopg.Connection[Any], job: Job) -> None:
         where tenant_id = %s and provider = 'qbo' and status = 'connected'
         """,
         (synced_at, tenant_id),
+    )
+    _write_sync_health(
+        conn,
+        tenant_id,
+        run_at=synced_at,
+        counts={
+            "customers": len(customer_rows),
+            "invoices": len(invoices),
+            "payments": len(payments),
+            "credit_notes": len(credit_notes),
+        },
     )

@@ -8,6 +8,28 @@ export const API_URL = process.env.API_URL ?? "http://localhost:8000";
  * Specs that need externals call requireSandbox() in beforeAll and SKIP with a
  * loud message when creds are absent — they must never silently pass.
  */
+/**
+ * The QBO half of the sandbox guard, for specs that touch QuickBooks but not
+ * Gmail. Keeps the production-company refusal verbatim; it only drops the
+ * unrelated mailbox requirement, so nothing is weakened.
+ */
+export function requireQboSandbox(): { qboRealmId: string } {
+  if (process.env.QBO_ENVIRONMENT && process.env.QBO_ENVIRONMENT !== "sandbox") {
+    throw new Error(
+      `REFUSING TO RUN: QBO_ENVIRONMENT is '${process.env.QBO_ENVIRONMENT}', not 'sandbox'. ` +
+        "E2e must never touch a production QuickBooks company.",
+    );
+  }
+  const qboRealmId = process.env.E2E_QBO_SANDBOX_REALM_ID;
+  if (!qboRealmId) {
+    throw new Error(
+      "QBO e2e needs E2E_QBO_SANDBOX_REALM_ID (see docs/TESTING.md for how the team " +
+        "shares sandbox credentials).",
+    );
+  }
+  return { qboRealmId };
+}
+
 export function requireSandbox(): { qboRealmId: string; gmailAddress: string } {
   if (process.env.QBO_ENVIRONMENT && process.env.QBO_ENVIRONMENT !== "sandbox") {
     throw new Error(

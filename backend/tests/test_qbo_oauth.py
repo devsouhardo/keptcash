@@ -85,6 +85,7 @@ def qbo_fixture(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, object]]:
             conn.execute("delete from audit_log where tenant_id = %s", (tenant_id,))
         finally:
             conn.execute("alter table audit_log enable trigger audit_log_append_only")
+        conn.execute("delete from jobs where tenant_id = %s", (tenant_id,))
         conn.execute("delete from integrations where tenant_id = %s", (tenant_id,))
         conn.execute("delete from users where tenant_id = %s", (tenant_id,))
         conn.execute("delete from roles where tenant_id = %s", (tenant_id,))
@@ -258,3 +259,60 @@ def test_integrations_list_exposes_connection_health(qbo_fixture: dict[str, obje
     assert item["status"] == "connected"
     assert item["last_sync_at"]
     assert item["sync_health"] == {"invoices": 3, "failed": 0}
+
+
+def _connect_qbo(fixture: dict[str, object]) -> None:
+    """Give the tenant a connected QBO integration (token contents irrelevant here)."""
+    key = fixture["encryption_key"]
+    blob = Fernet(key).encrypt(json.dumps({"realm_id": "sandbox-realm-123"}).encode())
+    with admin_connection() as conn:
+        conn.execute(
+            """
+            insert into integrations (tenant_id, provider, oauth_tokens, status)
+            values (%s, 'qbo', %s, 'connected')
+            on conflict (tenant_id, provider) do update set status = 'connected'
+            """,
+            (fixture["tenant_id"], blob),
+        )
+
+
+def test_manual_sync_trigger_enqueues_a_job(qbo_fixture: dict[str, object]) -> None:
+    """POST /integrations/qbo/sync queues an immediate sync for the tenant."""
+    from app.tenancy import tenant_connection
+
+    tenant_id = qbo_fixture["tenant_id"]
+    _connect_qbo(qbo_fixture)
+    client = _client(qbo_fixture)
+
+    response = client.post("/integrations/qbo/sync")
+
+    assert response.status_code == 202, response.text
+    assert response.json()["status"] == "queued"
+
+    with tenant_connection(tenant_id) as conn:
+        rows = conn.execute(
+            "select kind, status from jobs where tenant_id = %s and kind = 'qbo_sync'",
+            (tenant_id,),
+        ).fetchall()
+    assert len(rows) == 1
+    assert rows[0][1] == "queued"
+
+
+def test_manual_sync_trigger_requires_manager(qbo_fixture: dict[str, object]) -> None:
+    """Staff must not be able to trigger a sync."""
+    staff_user = CurrentUser(
+        id=qbo_fixture["user_id"],
+        tenant_id=qbo_fixture["tenant_id"],
+        clerk_user_id="qbo-staff",
+        email="qbo-staff@dev.local",
+        clerk_role="org:staff",
+    )
+    with admin_connection() as conn:
+        conn.execute(
+            "update roles set clerk_role = 'org:staff', name = 'staff', rank = 10"
+            " where tenant_id = %s",
+            (qbo_fixture["tenant_id"],),
+        )
+    app.dependency_overrides[current_user] = lambda: staff_user
+    response = TestClient(app).post("/integrations/qbo/sync")
+    assert response.status_code == 403, response.text

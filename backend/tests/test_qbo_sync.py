@@ -65,6 +65,41 @@ def _invoice(
     }
 
 
+def _payment(
+    qbo_id: str = "payment-1",
+    customer_id: str = "customer-1",
+    amount: str = "45000.00",
+    linked_invoice: str | None = "invoice-1",
+) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "Id": qbo_id,
+        "CustomerRef": {"value": customer_id},
+        "TotalAmt": amount,
+        "TxnDate": "2026-08-15",
+        "MetaData": {"LastUpdatedTime": "2026-08-31T10:00:00-07:00"},
+    }
+    if linked_invoice is not None:
+        row["Line"] = [
+            {"Amount": amount, "LinkedTxn": [{"TxnId": linked_invoice, "TxnType": "Invoice"}]}
+        ]
+    return row
+
+
+def _credit_memo(
+    qbo_id: str = "credit-1",
+    customer_id: str = "customer-1",
+    amount: str = "1250.50",
+) -> dict[str, Any]:
+    return {
+        "Id": qbo_id,
+        "CustomerRef": {"value": customer_id},
+        "TotalAmt": amount,
+        "TxnDate": "2026-08-20",
+        "PrivateNote": "Goodwill credit",
+        "MetaData": {"LastUpdatedTime": "2026-08-31T10:00:00-07:00"},
+    }
+
+
 def _response(entity: str, rows: list[dict[str, Any]]) -> httpx.Response:
     return httpx.Response(200, json={"QueryResponse": {entity: rows}})
 
@@ -120,12 +155,16 @@ def qbo_sync_fixture(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]
     state: dict[str, Any] = {
         "customers": [_customer()],
         "invoices": [_invoice()],
+        "payments": [_payment()],
+        "credit_notes": [_credit_memo()],
     }
 
     yield {"tenant_id": tenant_id, "state": state}
 
     with admin_connection() as conn:
         conn.execute("delete from jobs where tenant_id = %s", (tenant_id,))
+        conn.execute("delete from payments where tenant_id = %s", (tenant_id,))
+        conn.execute("delete from credit_notes where tenant_id = %s", (tenant_id,))
         conn.execute("delete from invoices where tenant_id = %s", (tenant_id,))
         conn.execute("delete from customers where tenant_id = %s", (tenant_id,))
         conn.execute("delete from integrations where tenant_id = %s", (tenant_id,))
@@ -149,6 +188,12 @@ def _transport_for(state: dict[str, Any]) -> httpx.MockTransport:
             return _response("Customer", state["customers"])
         if "from Invoice" in query:
             return _response("Invoice", state["invoices"])
+        if "from Payment" in query:
+            if state.get("payment_error"):
+                raise httpx.ConnectError("QBO payments unreachable")
+            return _response("Payment", state.get("payments", []))
+        if "from CreditMemo" in query:
+            return _response("CreditMemo", state.get("credit_notes", []))
         raise AssertionError(f"unexpected QBO query: {query}")
 
     return httpx.MockTransport(endpoint)
@@ -364,3 +409,102 @@ def test_qbo_sync_requests_json_not_xml(
 
     assert seen, "expected at least one QBO query request"
     assert all(accept == "application/json" for accept in seen), seen
+
+
+def test_qbo_sync_upserts_payments_and_credit_notes_idempotently(
+    qbo_sync_fixture: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.connectors.qbo_sync import qbo_sync
+
+    tenant_id = qbo_sync_fixture["tenant_id"]
+    state = qbo_sync_fixture["state"]
+    monkeypatch.setattr("app.connectors.qbo._http_transport", _transport_for(state))
+
+    with tenant_connection(tenant_id) as conn:
+        qbo_sync(conn, _job(tenant_id))
+        payment = conn.execute(
+            "select qbo_id, amount_cents, received_date, matched_invoice_id, matched_by, payload"
+            " from payments where tenant_id = %s",
+            (tenant_id,),
+        ).fetchall()
+        credit = conn.execute(
+            "select qbo_id, amount_cents, reason, issued_date from credit_notes"
+            " where tenant_id = %s",
+            (tenant_id,),
+        ).fetchall()
+
+    assert len(payment) == 1
+    assert payment[0][0] == "payment-1"
+    assert payment[0][1] == 4_500_000  # exact cents, never a float
+    assert payment[0][2] == date(2026, 8, 15)
+    # Matching is #31's job — the sync mirrors the linkage and matches nothing.
+    assert payment[0][3] is None
+    assert payment[0][4] is None
+    assert payment[0][5]["LinkedTxn"] == [{"TxnId": "invoice-1", "TxnType": "Invoice"}]
+
+    assert len(credit) == 1
+    assert credit[0][0] == "credit-1"
+    assert credit[0][1] == 125_050
+    assert credit[0][2] == "Goodwill credit"
+    assert credit[0][3] == date(2026, 8, 20)
+
+    # Identical rerun must not duplicate.
+    with tenant_connection(tenant_id) as conn:
+        qbo_sync(conn, _job(tenant_id))
+        counts = conn.execute(
+            "select (select count(*) from payments where tenant_id = %s),"
+            "       (select count(*) from credit_notes where tenant_id = %s)",
+            (tenant_id, tenant_id),
+        ).fetchone()
+    assert counts == (1, 1)
+
+
+def test_qbo_sync_writes_sync_health_counts(
+    qbo_sync_fixture: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.connectors.qbo_sync import qbo_sync
+
+    tenant_id = qbo_sync_fixture["tenant_id"]
+    state = qbo_sync_fixture["state"]
+    monkeypatch.setattr("app.connectors.qbo._http_transport", _transport_for(state))
+
+    with tenant_connection(tenant_id) as conn:
+        qbo_sync(conn, _job(tenant_id))
+        health = conn.execute(
+            "select sync_health from integrations where tenant_id = %s", (tenant_id,)
+        ).fetchone()
+
+    assert health is not None
+    counts = health[0]["counts"]
+    assert counts == {"customers": 1, "invoices": 1, "payments": 1, "credit_notes": 1}
+    assert health[0]["last_error"] is None
+    assert health[0]["last_success_at"] is not None
+    assert health[0]["last_run_at"] is not None
+
+
+def test_qbo_sync_records_fetch_error_in_sync_health_without_killing_worker(
+    qbo_sync_fixture: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failing fetch must surface verbatim in sync_health and stay a queue failure."""
+    from app.queue import enqueue
+    from app.worker import process_one
+
+    tenant_id = qbo_sync_fixture["tenant_id"]
+    state = qbo_sync_fixture["state"]
+    state["payment_error"] = True
+    monkeypatch.setattr("app.connectors.qbo._http_transport", _transport_for(state))
+
+    with tenant_connection(tenant_id) as conn:
+        enqueue(conn, "qbo_sync", {}, tenant_id)
+        # The worker survives: process_one returns True and does not raise.
+        assert process_one(conn) is True
+        health = conn.execute(
+            "select sync_health, last_sync_at from integrations where tenant_id = %s",
+            (tenant_id,),
+        ).fetchone()
+
+    assert health is not None
+    assert health[0]["last_error"], "sync_health.last_error must carry the failure"
+    assert "QBO API request failed" in health[0]["last_error"]
+    # A failed run must not advance last_sync_at, or the next delta skips rows.
+    assert health[1] is None
