@@ -15,6 +15,7 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from app.auth import CurrentUser, current_user
+from app.connectors.qbo import QBORequestError, qbo_access_token
 from app.main import app
 from app.migrate import run
 from app.tenancy import admin_connection
@@ -316,3 +317,52 @@ def test_manual_sync_trigger_requires_manager(qbo_fixture: dict[str, object]) ->
     app.dependency_overrides[current_user] = lambda: staff_user
     response = TestClient(app).post("/integrations/qbo/sync")
     assert response.status_code == 403, response.text
+
+
+def test_a_failed_refresh_marks_the_qbo_integration_as_error(
+    qbo_fixture: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An expired Intuit grant must stop reporting itself as connected."""
+
+    stage = {"refresh_fails": False}
+
+    def token_endpoint(request: httpx.Request) -> httpx.Response:
+        values = {
+            pair.split("=", 1)[0]: pair.split("=", 1)[1]
+            for pair in request.content.decode().split("&")
+        }
+        if values["grant_type"] == "refresh_token" and stage["refresh_fails"]:
+            return httpx.Response(400, json={"error": "invalid_grant"})
+        return httpx.Response(
+            200,
+            json={
+                "access_token": "access",
+                "refresh_token": "refresh",
+                "token_type": "bearer",
+                "expires_in": 0,  # always stale, so every read refreshes
+                "x_refresh_token_expires_in": 86400,
+            },
+        )
+
+    monkeypatch.setattr(
+        "app.connectors.qbo._http_transport", httpx.MockTransport(token_endpoint)
+    )
+    client = _client(qbo_fixture)
+    state = client.post("/integrations/qbo/connect").json()["state"]
+    client.get(
+        "/integrations/qbo/callback",
+        params={"code": "c", "state": state, "realmId": "123456789"},
+    )
+
+    stage["refresh_fails"] = True
+    with pytest.raises(QBORequestError):
+        qbo_access_token(qbo_fixture["tenant_id"])
+
+    with admin_connection() as conn:
+        status, health = conn.execute(
+            "select status, sync_health from integrations "
+            "where tenant_id = %s and provider = 'qbo'",
+            (qbo_fixture["tenant_id"],),
+        ).fetchone()
+    assert status == "error"
+    assert health["last_error"], "the failure must be recorded for the sync-health screen"

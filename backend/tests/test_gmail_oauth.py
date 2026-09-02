@@ -348,3 +348,69 @@ def test_gmail_health_appears_in_the_integrations_list(
     assert "sync_health" in gmail
     # Credentials must never surface through the API.
     assert "oauth_tokens" not in gmail
+
+
+def test_a_failed_refresh_marks_the_integration_as_error(
+    gmail_fixture: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A revoked or expired grant must stop looking healthy.
+
+    Google expires refresh tokens after ~7 days while the consent screen is in
+    Testing mode, so this is the ordinary end of a dev connection, not an edge
+    case.  Until the row says `error`, the sync-health screen (#14) reports a
+    connection that cannot actually send.
+    """
+
+    stage = {"refresh_fails": False}
+
+    def token_endpoint(request: httpx.Request) -> httpx.Response:
+        values = _form(request)
+        if values["grant_type"] == "refresh_token":
+            if stage["refresh_fails"]:
+                return httpx.Response(
+                    400,
+                    json={
+                        "error": "invalid_grant",
+                        "error_description": "Token has been expired or revoked.",
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "access_token": "fresh",
+                    "expires_in": 3600,
+                    "scope": _granted(*GMAIL_SCOPES).replace("%20", " "),
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "access_token": "initial",
+                "refresh_token": "refresh-initial",
+                "expires_in": 0,  # already expired, so every read refreshes
+                "scope": _granted(*GMAIL_SCOPES).replace("%20", " "),
+            },
+        )
+
+    monkeypatch.setattr(
+        "app.connectors.gmail._http_transport", httpx.MockTransport(token_endpoint)
+    )
+    client = _client(gmail_fixture)
+    state = client.post("/integrations/gmail/connect").json()["state"]
+    client.get("/integrations/gmail/callback", params={"code": "c", "state": state})
+
+    _, status, _ = _stored(gmail_fixture["tenant_id"])
+    assert status == "connected"
+
+    stage["refresh_fails"] = True
+    with pytest.raises(GmailRequestError):
+        gmail_access_token(gmail_fixture["tenant_id"])
+
+    _, status, health = _stored(gmail_fixture["tenant_id"])
+    assert status == "error"
+    assert health["last_error"], "the failure must be recorded for the sync-health screen"
+    assert "refresh" in health["last_error"].lower()
+
+    # And the connector must refuse to serve a token from an errored row.
+    with pytest.raises(GmailRequestError, match="not active"):
+        gmail_access_token(gmail_fixture["tenant_id"])

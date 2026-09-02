@@ -311,8 +311,53 @@ def gmail_callback(
     return {"provider": PROVIDER, "status": "connected"}
 
 
+def _mark_refresh_failed(
+    tenant_id: UUID | str, integration_id: object, previous_status: str, message: str
+) -> None:
+    """Record a broken grant so the sync-health screen (#14) stops saying OK.
+
+    Deliberately its own transaction: the caller's `for update` lock on this row
+    is released before we get here, and a failed refresh must be persisted even
+    though the caller goes on to raise.
+    """
+
+    with tenant_connection(tenant_id) as conn:
+        conn.execute(
+            """
+            update integrations
+            set status = 'error',
+                sync_health = coalesce(sync_health, '{}'::jsonb) || %s::jsonb
+            where tenant_id = %s and id = %s and provider = 'gmail'
+            """,
+            (
+                Jsonb({"last_error": message, "last_error_at": datetime.now(UTC).isoformat()}),
+                tenant_id,
+                integration_id,
+            ),
+        )
+        audit(
+            conn,
+            "system",
+            None,
+            "gmail_token_refresh_failed",
+            "integration",
+            integration_id,
+            before={"provider": "gmail", "status": previous_status},
+            after={"provider": "gmail", "status": "error"},
+        )
+
+
 def gmail_access_token(tenant_id: UUID | str) -> str:
-    """Return the tenant's valid Gmail access token, refreshing when stale."""
+    """Return the tenant's valid Gmail access token, refreshing when stale.
+
+    A refresh that Google rejects — a revoked grant, or the 7-day expiry that
+    Testing-mode consent screens impose — flips the integration to `error`
+    rather than leaving a dead connection reporting itself as healthy.
+    """
+
+    failure: str | None = None
+    integration_id: object = None
+    previous_status = ""
 
     with tenant_connection(tenant_id) as conn:
         row = conn.execute(
@@ -326,35 +371,45 @@ def gmail_access_token(tenant_id: UUID | str) -> str:
         ).fetchone()
         if row is None:
             raise GmailRequestError("Gmail is not connected")
-        integration_id, encrypted, status = row
-        if status != "connected":
+        integration_id, encrypted, previous_status = row
+        if previous_status != "connected":
             raise GmailRequestError("Gmail connection is not active")
 
         tokens = decrypt_tokens(bytes(encrypted), PROVIDER)
         if not access_token_expired(tokens):
             return tokens["access_token"]
 
-        refreshed = _request_tokens(
-            {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"]},
-            "refresh",
-        )
-        updated = _tokens_to_store(refreshed, previous=tokens)
-        conn.execute(
-            """
-            update integrations
-            set oauth_tokens = %s, status = 'connected'
-            where tenant_id = %s and id = %s and provider = 'gmail'
-            """,
-            (encrypt_tokens(updated), tenant_id, integration_id),
-        )
-        audit(
-            conn,
-            "system",
-            None,
-            "gmail_token_refreshed",
-            "integration",
-            integration_id,
-            before={"provider": "gmail", "status": status},
-            after={"provider": "gmail", "status": "connected"},
-        )
-        return updated["access_token"]
+        try:
+            refreshed = _request_tokens(
+                {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"]},
+                "refresh",
+            )
+            updated = _tokens_to_store(refreshed, previous=tokens)
+        except OAuthRequestError as exc:
+            # Captured, not raised here: raising inside the transaction would
+            # roll back and the row would keep claiming to be connected.
+            failure = str(exc)
+        else:
+            conn.execute(
+                """
+                update integrations
+                set oauth_tokens = %s, status = 'connected'
+                where tenant_id = %s and id = %s and provider = 'gmail'
+                """,
+                (encrypt_tokens(updated), tenant_id, integration_id),
+            )
+            audit(
+                conn,
+                "system",
+                None,
+                "gmail_token_refreshed",
+                "integration",
+                integration_id,
+                before={"provider": "gmail", "status": previous_status},
+                after={"provider": "gmail", "status": "connected"},
+            )
+            return updated["access_token"]
+
+    message = f"{failure}. Reconnect Gmail to restore access."
+    _mark_refresh_failed(tenant_id, integration_id, previous_status, message)
+    raise GmailRequestError(message)

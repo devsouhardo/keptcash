@@ -17,6 +17,7 @@ from uuid import UUID
 import httpx
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query
+from psycopg.types.json import Jsonb
 
 from ..audit import audit
 from ..auth import CurrentUser, current_user, require_role
@@ -301,8 +302,51 @@ def list_integrations(
     return {"items": items}
 
 
+def _mark_refresh_failed(
+    tenant_id: UUID | str, integration_id: object, previous_status: str, message: str
+) -> None:
+    """Record a broken grant so the sync-health screen (#14) stops saying OK.
+
+    Its own transaction: the caller's `for update` lock is released before this
+    runs, and the failure must persist even though the caller then raises.
+    """
+
+    with tenant_connection(tenant_id) as conn:
+        conn.execute(
+            """
+            update integrations
+            set status = 'error',
+                sync_health = coalesce(sync_health, '{}'::jsonb) || %s::jsonb
+            where tenant_id = %s and id = %s and provider = 'qbo'
+            """,
+            (
+                Jsonb({"last_error": message, "last_error_at": datetime.now(UTC).isoformat()}),
+                tenant_id,
+                integration_id,
+            ),
+        )
+        audit(
+            conn,
+            "system",
+            None,
+            "qbo_token_refresh_failed",
+            "integration",
+            integration_id,
+            before={"provider": "qbo", "status": previous_status},
+            after={"provider": "qbo", "status": "error"},
+        )
+
+
 def qbo_access_token(tenant_id: UUID | str) -> str:
-    """Return a valid tenant's access token, refreshing it centrally if needed."""
+    """Return a valid tenant's access token, refreshing it centrally if needed.
+
+    A refresh Intuit rejects flips the integration to `error` rather than
+    leaving a dead connection reporting itself as healthy.
+    """
+
+    failure: str | None = None
+    integration_id: object = None
+    previous_status = ""
 
     with tenant_connection(tenant_id) as conn:
         row = conn.execute(
@@ -316,37 +360,44 @@ def qbo_access_token(tenant_id: UUID | str) -> str:
         ).fetchone()
         if row is None:
             raise QBORequestError("QBO is not connected")
-        integration_id, encrypted, status = row
-        if status != "connected":
+        integration_id, encrypted, previous_status = row
+        if previous_status != "connected":
             raise QBORequestError("QBO connection is not active")
         tokens = _decrypt_tokens(encrypted)
         if not access_token_expired(tokens):
             return tokens["access_token"]
 
-        refreshed = _refresh_payload(tokens)
-        refreshed_blob = _encrypted_tokens(
-            refreshed,
-            realm_id=tokens.get("realm_id"),
-        )
-        conn.execute(
-            """
-            update integrations
-            set oauth_tokens = %s, status = 'connected'
-            where tenant_id = %s and id = %s and provider = 'qbo'
-            """,
-            (refreshed_blob, tenant_id, integration_id),
-        )
-        audit(
-            conn,
-            "system",
-            None,
-            "qbo_token_refreshed",
-            "integration",
-            integration_id,
-            before={"provider": "qbo", "status": status},
-            after={"provider": "qbo", "status": "connected"},
-        )
-        return refreshed["access_token"]
+        try:
+            refreshed = _refresh_payload(tokens)
+            refreshed_blob = _encrypted_tokens(refreshed, realm_id=tokens.get("realm_id"))
+        except OAuthRequestError as exc:
+            # Captured, not raised here: raising inside the transaction would
+            # roll back and the row would keep claiming to be connected.
+            failure = str(exc)
+        else:
+            conn.execute(
+                """
+                update integrations
+                set oauth_tokens = %s, status = 'connected'
+                where tenant_id = %s and id = %s and provider = 'qbo'
+                """,
+                (refreshed_blob, tenant_id, integration_id),
+            )
+            audit(
+                conn,
+                "system",
+                None,
+                "qbo_token_refreshed",
+                "integration",
+                integration_id,
+                before={"provider": "qbo", "status": previous_status},
+                after={"provider": "qbo", "status": "connected"},
+            )
+            return refreshed["access_token"]
+
+    message = f"{failure}. Reconnect QuickBooks to restore access."
+    _mark_refresh_failed(tenant_id, integration_id, previous_status, message)
+    raise QBORequestError(message)
 
 
 def qbo_api_base_url() -> str:
