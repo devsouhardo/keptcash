@@ -15,23 +15,14 @@ dependency order, plus a Timeline entry here per issue shipped. Runs via Orca `/
 must exist on `main` before the next one branches.
 
 ## Current focus
-The 7-issue foundation chain is done (PRs #68-#74, merged). Issue #44 (QBO sync — customers +
-invoices, part 1 of #8) has been dispatched and PR #75 is open (draft, unmerged) — awaiting a
-merge decision. #8 itself is a tracking parent only ("do NOT implement as one PR"); it closes
-automatically once #44 and #45 both land. #45 is blocked-by #44 and stays queued until #44 merges.
+Chain complete. The 7-issue foundation (PRs #68-#74) and #44 (PR #75, merged 4a7ad98) are all on
+`main`. #8's remaining slice (#45) is owned by [[qbo-sync]] from here. This loop is idle unless a
+new backend-foundation issue appears.
 
 ## Backlog
-- [ ] #44 — QBO sync: customers + invoices (part 1 of #8) — PR #75 open (draft), local
-      verification green (7/7 new tests + 38/38 full backend suite against real Postgres, ruff
-      clean, no float() usage), live-sandbox acceptance criterion unmet — the Doppler/env gap is
-      now resolved ([[project-ai-cash-recovery-frontend-auth]] shipped real Clerk login, #11+#4
-      merged), and the coordinator got as far as a genuine `appcenter.intuit.com` authorize URL
-      via `POST /integrations/qbo/connect`. Blocked now only on the user completing Intuit's OAuth
-      consent themselves (agent won't type an account password) — re-verify against the connected
-      sandbox once that's done, then merge.
-- [ ] #45 — QBO payments sync + sync-health + manual trigger (part 2 of #8) — blocked by #44,
-      do not dispatch until #44 is merged to main (its worker.py registration + qbo_sync.py must
-      exist on main first)
+- [x] #44 — QBO sync customers + invoices — **done**, PR #75 merged (4a7ad98), proven
+      against the real Intuit sandbox.
+- [ ] #45 — **handed off to [[qbo-sync]]**; that loop now owns the QBO pipeline.
 
 ## Evidence & analysis
 [[ci-uv-cache-prune-flake]] — recurring CI flake pattern found while running this chain (not a

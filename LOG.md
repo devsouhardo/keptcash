@@ -82,3 +82,14 @@ open) and fixed two things left broken on `main`: the `mac` job's e2e typecheck 
 `skipLibCheck`) and a stale `uv.lock` missing `cryptography`.
 Refs: domains/frontend-auth/README.md (updated), evidence/issue-44-live-sync.md,
 https://github.com/ledgercross-team/ai-cash-recovery/pull/75, .../issues/11, .../issues/4.
+
+## 2026-09-02 · qbo-sync loop created + first run · #ops #integrations
+What: Split the QBO data pipeline out of [[foundation-chain]] (whose backend-foundation charter is
+complete) into a `qbo-sync` loop owning #45 and the rest of #8. Its first run — a live probe of the
+sandbox for Payments/CreditMemos — found the connected integration and all 29/31 synced rows from
+#44 had vanished, and root-caused it: `backend/tests/test_migrate.py`'s autouse fixture runs
+`drop schema public cascade` on the shared dev `DATABASE_URL`, so any full `uv run pytest` wipes
+the dev database including the encrypted QBO OAuth tokens. Filed [[pytest-drops-dev-database]];
+it directly threatens #45's live-sandbox acceptance criterion.
+Refs: domains/qbo-sync/README.md (new), signals/pytest-drops-dev-database.md (new),
+domains/foundation-chain/README.md (updated).
