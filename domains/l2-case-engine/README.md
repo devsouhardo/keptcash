@@ -15,7 +15,7 @@ from [[qbo-sync]]. Produces: one merged PR per issue, evidence in `evidence/`, a
 per run.
 
 ## Current focus
-LLM provider switched to **Gemini on Vertex AI** (Siam, 2026-09-03; replaces Anthropic for this and all future issues). PR open. Live call blocked by Google's billing gate on the `ledgercross-billing` account ("Lightning dunning decision is deny") — needs Siam in the GCP console; `GEMINI_API_KEY` is the escape hatch. Then: [[api-has-no-cors-browser-writes-fail]].
+Provider swap merged (PR #107). Blocked outside the repo: GCP billing hold on `ledgercross-billing` (Vertex 403 "dunning deny") and GitHub Actions billing ("recent account payments have failed", no CI can run). Service account `keptcash-llm` created with roles/aiplatform.user; the org policy forbids JSON keys, so servers must attach it or use WIF. Then: [[api-has-no-cors-browser-writes-fail]].
 
 ## Constraints this loop must respect
 - Golden rules 3 and 4 are this loop's whole point: the LLM writes prose and labels only, and
@@ -113,3 +113,7 @@ stores the reason; empty reason disabled client-side. Gate: 206 backend, 17 e2e.
 Shared `tests/fake_llm.py` fakes Vertex over `httpx.MockTransport`; 206 tests green. Doppler updated
 (`LLM_MODEL_*`, `GOOGLE_CLOUD_PROJECT=keptcash`, `GOOGLE_CLOUD_LOCATION=global`); Vertex AI API enabled on
 `keptcash`. Live call → 403 "Lightning dunning decision is deny" = billing-account block, not code.
+2026-09-03 | GCP wiring — Vertex AI API enabled on `keptcash`; SA `keptcash-llm` (roles/aiplatform.user);
+`iam.disableServiceAccountKeyCreation` is enforced org-wide → no `GOOGLE_SERVICE_ACCOUNT_JSON`, servers attach
+the SA or use WIF. Doppler: `GOOGLE_CLOUD_PROJECT=keptcash`, `GOOGLE_CLOUD_LOCATION=global`, `LLM_MODEL_*`.
+PR #107 merged on the local gate because GitHub Actions is billing-blocked for the org.
