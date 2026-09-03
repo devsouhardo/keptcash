@@ -148,3 +148,10 @@ What: Pure `check(draft, facts)` that extracts amounts, dates, invoice refs, per
 from a draft, normalises them, and reports every token that does not trace to a fact value. No
 warnings, no deps. Number-words are deliberately not extracted (documented in the module).
 Refs: domains/l2-case-engine/README.md (updated), evidence/issue-50-grounding.txt.
+
+## 2026-09-02 · #49 shipped — LLM fallback diagnosis + agent_runs · #ai #engine
+What: Ambiguous cases now go to `Task.DIAGNOSIS` with the ledger facts and customer text quoted as
+untrusted data; schema-validated output, retry-then-escalate, tenant confidence floor, evidence from
+features only, and a full `agent_runs` + `agent_actions` trace with a cost estimate per run. #19 parent
+is complete once this merges. Live evidence still waits on an `ANTHROPIC_API_KEY` in Doppler.
+Refs: domains/l2-case-engine/README.md (updated), evidence/issue-49-llm-diagnosis.txt.

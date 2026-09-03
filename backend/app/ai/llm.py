@@ -110,6 +110,10 @@ def quote_untrusted(text: str) -> str:
     )
 
 
+def _reject_constant(name: str) -> None:
+    raise ValueError(f"{name} is not valid JSON")
+
+
 def _client() -> anthropic.Anthropic:
     return anthropic.Anthropic(max_retries=MAX_RETRIES)
 
@@ -187,9 +191,11 @@ def complete(
             "tokens_out": response.usage.output_tokens,
         }
         try:
-            parsed = json.loads(text)
+            # NaN/Infinity are not JSON; json.loads accepts them by default and
+            # Postgres jsonb does not, so refuse them here.
+            parsed = json.loads(text, parse_constant=_reject_constant)
             _validate(parsed, json_schema)
-        except json.JSONDecodeError as exc:
+        except ValueError as exc:  # JSONDecodeError is a ValueError
             raise LLMSchemaError(f"reply is not JSON: {exc}", **usage) from exc
         except LLMSchemaError as exc:
             raise LLMSchemaError(str(exc), **usage) from exc

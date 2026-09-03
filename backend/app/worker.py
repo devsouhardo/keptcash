@@ -12,7 +12,7 @@ from uuid import UUID
 import psycopg
 
 from .connectors.qbo_sync import qbo_sync
-from .engine.diagnose import diagnose_case
+from .engine.diagnose import diagnose_case, diagnose_case_llm
 from .engine.opener import open_cases
 from .queue import Job, claim_one, enqueue, mark_done, retry_or_fail
 from .tenancy import admin_connection, tenant_connection
@@ -24,6 +24,7 @@ HANDLERS: dict[str, Handler] = {
     "qbo_sync": qbo_sync,
     "open_cases": open_cases,
     "diagnose_case": diagnose_case,
+    "diagnose_case_llm": diagnose_case_llm,
 }
 RECURRING: dict[str, timedelta] = {
     "qbo_sync": timedelta(minutes=5),

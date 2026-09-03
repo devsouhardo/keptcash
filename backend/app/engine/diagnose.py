@@ -24,9 +24,11 @@ from psycopg.types.json import Jsonb
 
 from ..audit import audit
 from ..queue import Job, enqueue
+from .state import Actor, Event, transition
 
 Features = dict[str, Any]
 Evidence = list[dict[str, str]]
+AGENT = Actor("agent")
 
 # How far past the customer's usual delay still reads as "they just forgot".
 FORGETFULNESS_SLACK_DAYS = 7
@@ -254,3 +256,257 @@ def diagnose_case(conn: psycopg.Connection[Any], job: Job) -> None:
         },
     )
     enqueue(conn, "draft_email", {"case_id": str(case_id)}, tenant_id)
+
+
+# ---------------------------------------------------------------- LLM half (#49)
+
+BLOCKER_TYPES = (
+    "missing_po",
+    "billing_error",
+    "approval_stuck",
+    "cashflow",
+    "forgetfulness",
+    "wrong_contact",
+)
+DIAGNOSIS_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "blocker_type": {"type": "string", "enum": list(BLOCKER_TYPES)},
+        "confidence": {"type": "number"},
+        "rationale": {"type": "string"},
+        "evidence_wanted": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["blocker_type", "confidence", "rationale", "evidence_wanted"],
+    "additionalProperties": False,
+}
+DEFAULT_CONFIDENCE_FLOOR = 0.6
+RECENT_COMMUNICATIONS = 5
+# Cents per 1M tokens (input, output); unknown models cost 0 and are flagged in
+# the run's external_result so nobody mistakes 0 for free.
+MODEL_COST_CENTS_PER_MTOK: dict[str, tuple[int, int]] = {
+    "claude-opus-5": (500, 2500),
+    "claude-sonnet-5": (200, 1000),
+    "claude-haiku-4-5-20251001": (100, 500),
+    "claude-haiku-4-5": (100, 500),
+}
+
+# Which row a feature name points at when the model cites it as evidence.
+_FEATURE_EVIDENCE: dict[str, Callable[[Features], dict[str, str]]] = {
+    "days_overdue": lambda f: {
+        "entity": "invoice",
+        "id": f["invoice_id"],
+        "field": "due_date",
+        "note": f"{f['days_overdue']} days overdue",
+    },
+    "po_reference_missing": lambda f: {
+        "entity": "invoice",
+        "id": f["invoice_id"],
+        "field": "po_reference",
+        "note": "PO reference " + ("missing" if f["po_reference_missing"] else "present"),
+    },
+    "bounced_contact_id": lambda f: {
+        "entity": "contact",
+        "id": f["bounced_contact_id"],
+        "field": "bounced_at",
+        "note": "billing contact's email bounced",
+    },
+    "avg_payment_delay_days": lambda f: {
+        "entity": "customer",
+        "id": f["customer_id"],
+        "field": "payment_history",
+        "note": f"usually pays {f['avg_payment_delay_days']:.0f} days late",
+    },
+    "dispute_count": lambda f: {
+        "entity": "customer",
+        "id": f["customer_id"],
+        "field": "disputes",
+        "note": f"{f['dispute_count']} prior disputes",
+    },
+}
+
+
+def _evidence_from_features(features: Features, wanted: list[str]) -> Evidence:
+    """Evidence refs are built from feature names the model cited — never from
+    ids or text the model produced — and only where the feature has a value."""
+    refs: Evidence = []
+    for name in wanted:
+        builder = _FEATURE_EVIDENCE.get(name)
+        if builder is None or features.get(name) in (None, 0, False, []):
+            continue
+        refs.append(builder(features))
+    if not refs:  # always cite at least the invoice's lateness
+        refs.append(_FEATURE_EVIDENCE["days_overdue"](features))
+    return refs
+
+
+def _cost_cents(model: str, tokens_in: int, tokens_out: int) -> int:
+    rate_in, rate_out = MODEL_COST_CENTS_PER_MTOK.get(model, (0, 0))
+    return -(-(tokens_in * rate_in + tokens_out * rate_out) // 1_000_000)  # ceil
+
+
+def _recent_communications(conn: psycopg.Connection[Any], case_id: UUID) -> list[str]:
+    rows = conn.execute(
+        """
+        select content from documents
+        where case_id = %s and source in ('email_body', 'email_attachment')
+        order by created_at desc limit %s
+        """,
+        (case_id, RECENT_COMMUNICATIONS),
+    ).fetchall()
+    return [row[0] for row in rows]
+
+
+def _facts_block(features: Features) -> str:
+    shown = {k: v for k, v in features.items() if k not in ("state", "invoice_id", "customer_id")}
+    return "\n".join(f"- {k}: {v}" for k, v in shown.items())
+
+
+def diagnose_case_llm(conn: psycopg.Connection[Any], job: Job) -> None:
+    from ..ai.llm import (
+        LLMResult,
+        LLMSchemaError,
+        Task,
+        complete,
+        load_prompt,
+        model_for,
+        quote_untrusted,
+    )
+
+    case_id = UUID(str(job.payload["case_id"]))
+    tenant_id = job.tenant_id
+    features = _features(conn, case_id)
+    if features["state"] != "DIAGNOSING":
+        return
+
+    started = datetime.now(UTC)
+    communications = _recent_communications(conn, case_id)
+    prompt = load_prompt("diagnosis_v1")
+    user = "## Facts (from the ledger)\n" + _facts_block(features)
+    if communications:
+        user += "\n\n## Recent customer communications\n" + "\n\n".join(
+            quote_untrusted(body) for body in communications
+        )
+    else:
+        user += "\n\n## Recent customer communications\n(none on file)"
+
+    # One retry on malformed output; both attempts are billed, so both are summed.
+    tokens_in = tokens_out = 0
+    result: LLMResult | None = None
+    error: str | None = None
+    for attempt in range(2):
+        try:
+            result = complete(
+                Task.DIAGNOSIS,
+                system=prompt.system,
+                user=user,
+                json_schema=DIAGNOSIS_SCHEMA,
+                prompt_version=prompt.version,
+            )
+            tokens_in += result.tokens_in
+            tokens_out += result.tokens_out
+            break
+        except LLMSchemaError as exc:
+            error = f"attempt {attempt + 1}: {exc}"
+            tokens_in += exc.tokens_in
+            tokens_out += exc.tokens_out
+
+    model = result.model if result is not None else model_for(Task.DIAGNOSIS)
+    output = result.json if result is not None else None
+    floor = _confidence_floor(conn, tenant_id)
+    confidence = float(output["confidence"]) if output else None
+    # Out-of-range or NaN confidence must fail closed: `not (0 <= c <= 1)` is
+    # True for NaN, where a bare `c < floor` would be False and let it through.
+    escalate = (
+        output is None
+        or confidence is None
+        or not (0 <= confidence <= 1)
+        or confidence < floor
+    )
+    action = "escalate" if escalate else "diagnose"
+
+    run_row = conn.execute(
+        """
+        insert into agent_runs (tenant_id, case_id, trigger, model, prompt_version,
+                                tokens_in, tokens_out, cost_estimate_cents, action,
+                                confidence, external_result, started_at, finished_at)
+        values (%s, %s, 'schedule', %s, %s, %s, %s, %s, %s, %s, %s, %s, now())
+        returning id
+        """,
+        (
+            tenant_id,
+            case_id,
+            model,
+            prompt.version,
+            tokens_in,
+            tokens_out,
+            _cost_cents(model, tokens_in, tokens_out),
+            action,
+            confidence,
+            Jsonb(
+                {
+                    **(output or {}),
+                    "error": error,
+                    "confidence_floor": floor,
+                    "cost_known": model in MODEL_COST_CENTS_PER_MTOK,
+                }
+            ),
+            started,
+        ),
+    ).fetchone()
+    assert run_row is not None
+    run_id: UUID = run_row[0]
+    for seq, (tool, inp, out) in enumerate(
+        (
+            ("get_features", {"case_id": str(case_id)}, {"fields": sorted(features)}),
+            ("get_communications", {"case_id": str(case_id)}, {"count": len(communications)}),
+            (
+                "llm_complete",
+                {"task": "DIAGNOSIS", "model": model, "prompt_version": prompt.version},
+                {"tokens_in": tokens_in, "tokens_out": tokens_out, "error": error},
+            ),
+        ),
+        start=1,
+    ):
+        conn.execute(
+            "insert into agent_actions (tenant_id, agent_run_id, seq, tool, input, output_summary)"
+            " values (%s, %s, %s, %s, %s, %s)",
+            (tenant_id, run_id, seq, tool, Jsonb(inp), Jsonb(out)),
+        )
+
+    if escalate:
+        transition(conn, case_id, Event.ESCALATE, actor=AGENT, agent_run_id=run_id)
+        return
+
+    assert output is not None
+    evidence = _evidence_from_features(features, list(output["evidence_wanted"]))
+    validate_evidence(conn, evidence)
+    conn.execute(
+        """
+        update collection_cases
+        set blocker_type = %s, blocker_confidence = %s, evidence = %s
+        where id = %s
+        """,
+        (output["blocker_type"], confidence, Jsonb(evidence), case_id),
+    )
+    audit(
+        conn,
+        "agent",
+        None,
+        "case_diagnosed",
+        "collection_case",
+        case_id,
+        after={
+            "blocker_type": output["blocker_type"],
+            "blocker_confidence": confidence,
+            "evidence": evidence,
+            "method": "llm",
+        },
+        agent_run_id=run_id,
+    )
+    enqueue(conn, "draft_email", {"case_id": str(case_id)}, tenant_id)
+
+
+def _confidence_floor(conn: psycopg.Connection[Any], tenant_id: UUID) -> float:
+    row = conn.execute("select settings from tenants where id = %s", (tenant_id,)).fetchone()
+    value = (row[0] if row else {}).get("diagnosis_confidence_floor", DEFAULT_CONFIDENCE_FLOOR)
+    return float(value)

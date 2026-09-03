@@ -15,7 +15,7 @@ from [[qbo-sync]]. Produces: one merged PR per issue, evidence in `evidence/`, a
 per run.
 
 ## Current focus
-#50 grounding checker — PR open. Then #49, #51, #21 (branches ready, PRs queued serially), then the UIs #22/#23.
+#49 LLM diagnosis — PR open. Then #51, #21 (branches ready), the queue fix, then UI mocks for #22/#23 (Siam: mocks first).
 
 ## Constraints this loop must respect
 - Golden rules 3 and 4 are this loop's whole point: the LLM writes prose and labels only, and
@@ -29,8 +29,8 @@ per run.
 - [x] #17 — **PR #96**, merged. Case opener + `GET /cases` / `GET /cases/{id}`.
 - [x] #18 — **PR #97**, merged. LLM provider abstraction. Live smoke NOT run: no key in Doppler.
 - [x] #48 — **PR #98**, merged. Rule-based diagnosis.
-- [ ] #49 — LLM-fallback diagnosis + agent_runs (#19 parent). Needs the API key.
-- [x] #50 — grounding checker (`app/engine/grounding.py`). Branch `feat/20a-grounding`.
+- [x] #49 — LLM-fallback diagnosis + agent_runs. Branch `feat/19b-llm-diagnosis`. Live run pending the key.
+- [x] #50 — **PR #99**, merged. Grounding checker.
 - [ ] #51 — draft pipeline (#20 parent). Needs the API key for live evidence.
 - [ ] #21 — approval APIs.
 - [ ] #22 — case queue + detail UI.
@@ -39,6 +39,7 @@ per run.
 ## Evidence & analysis
 `evidence/issue-16-state-guard.txt` — raw `UPDATE collection_cases SET state` rejected on the dev db.
 `evidence/issue-17-cases-api.txt` — authed `GET /cases` + detail returning the case the real worker opened.
+`evidence/issue-49-llm-diagnosis.txt` — fake-transport transcript + the exact prompt with the hostile reply neutralised inside the delimiters.
 `evidence/issue-48-rule-diagnosis.txt` — the real worker diagnosed the dev case `missing_po` with a validated evidence ref.
 
 ## Metrics
@@ -71,3 +72,9 @@ on miss. 8 tests. Real worker diagnosed the #17 dev case as `missing_po`.
 bare number), stdlib normalisation (Decimal cents, date forms incl. month+day without year), facts
 flattened by type with `*_cents` ints the only money. Policy: number-words are prose, not checked.
 27 tests; every red-team draft loses. Pure module, no I/O.
+2026-09-02 | #49 — `diagnose_case_llm`: facts block + `quote_untrusted` communications → `Task.DIAGNOSIS`
+JSON (6-value enum, confidence, rationale, evidence_wanted); malformed → one retry → ESCALATE; tenant
+`diagnosis_confidence_floor` (0.6); evidence refs built only from cited feature names; `agent_runs`
+(model, prompt_version, summed tokens, ceil'd cost from a per-model cents table, action, confidence,
+rationale in external_result) + 3 `agent_actions`. 8 fake-transport tests. Prompt-capture test proves the
+hostile reply sat inside the delimiters with its own closing tag neutralised. No live run: no key.
