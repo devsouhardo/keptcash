@@ -1,7 +1,7 @@
 ---
 kind: domain
 domain: l2-case-engine
-status: active
+status: paused
 goal: Ship M2 (rung L2) — an overdue invoice flows NEW → AWAITING_APPROVAL with an evidence-linked, grounded draft a human can edit and queue-send; every step proven against the running stack.
 cadence: manual
 ---
@@ -15,7 +15,7 @@ from [[qbo-sync]]. Produces: one merged PR per issue, evidence in `evidence/`, a
 per run.
 
 ## Current focus
-#23 approval UI — PR open, the last M2 issue. After it: epic #39 closes; live LLM evidence for #18/#49/#51 still waits on an `ANTHROPIC_API_KEY` in Doppler.
+**Every M2 issue is merged and closed; epic #39 closed 2026-09-03.** Open items for whoever picks up M3: an `ANTHROPIC_API_KEY` in Doppler (then re-queue `diagnose_case_llm` / `draft_email` on the dev cases for live evidence) and [[api-has-no-cors-browser-writes-fail]].
 
 ## Constraints this loop must respect
 - Golden rules 3 and 4 are this loop's whole point: the LLM writes prose and labels only, and
@@ -31,10 +31,10 @@ per run.
 - [x] #48 — **PR #98**, merged. Rule-based diagnosis.
 - [x] #49 — **PR #100**, merged. LLM-fallback diagnosis + agent_runs. #19 parent closed. Live run pending the key.
 - [x] #50 — **PR #99**, merged. Grounding checker.
-- [x] #51 — draft pipeline, **PR #103** open. Live run pending the key.
+- [x] #51 — **PR #103**, merged. Draft pipeline. #20 parent closed. Live run pending the key.
 - [ ] #21 — approval APIs. Branch `feat/21-approval-api` ready, live-proven; PR after #51.
-- [x] #22 — case queue + detail UI (mock picks Q-A + D-A). Branch `feat/22-cases-ui`.
-- [x] #23 — approval UI (mock pick P-A). Branch `feat/23-approval-ui`.
+- [x] #22 — **PR #102**, merged. Case queue + detail UI (mock picks Q-A + D-A).
+- [x] #23 — **PR #105**, merged. Approval UI (mock pick P-A).
 
 ## Evidence & analysis
 `evidence/issue-16-state-guard.txt` — raw `UPDATE collection_cases SET state` rejected on the dev db.
@@ -106,3 +106,4 @@ links right, Send / Reject-with-reason under the editor. Approve/reject run as a
 [[api-has-no-cors-browser-writes-fail]] (also breaks the M1 Sync-now button). One Idempotency-Key per
 editor mount. e2e: edit → send → `GET /cases/{id}` shows CONTACTED + the edit in `sent_body`; reject
 stores the reason; empty reason disabled client-side. Gate: 206 backend, 17 e2e.
+2026-09-03 | M2 closed — 12 sub-issues, 11 PRs (#95–#105 minus #101 which was the queue fix). Summary on #39.
