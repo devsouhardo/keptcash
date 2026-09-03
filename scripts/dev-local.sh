@@ -14,6 +14,7 @@
 #   scripts/dev-local.sh restart <name>
 #   scripts/dev-local.sh attach        # attach to the tmux session
 #   scripts/dev-local.sh db-reset      # DESTROYS local db volume; migrations re-apply on next 'up'
+#   scripts/dev-local.sh seed          # seed the Clerk dev org + local users (idempotent; e2e needs it)
 #
 # Services: db (Postgres+pgvector, :5433) -> api (FastAPI, :8000) -> web (Next.js, :3000) + worker
 #
@@ -134,6 +135,9 @@ cmd_doctor() {
     fi
   done
   [ -f "$ROOT/.env" ] || warn ".env missing — cp .env.example .env (fine for a first look; needed for creds)"
+  # The LLM (backend/app/ai/llm.py) talks to Vertex AI via ADC unless GEMINI_API_KEY is set.
+  [ -f "${CLOUDSDK_CONFIG:-$HOME/.config/gcloud}/application_default_credentials.json" ] \
+    || warn "no gcloud ADC — run: gcloud auth application-default login (or set GEMINI_API_KEY); drafts/diagnosis fail without it"
   if [ "$fail" -eq 0 ]; then
     ok "environment looks ready: scripts/dev-local.sh install && scripts/dev-local.sh up"
   else
@@ -195,6 +199,11 @@ cmd_db_reset() {
   ok "fresh db starting; run 'scripts/dev-local.sh up' to apply migrations"
 }
 
+# Same command CI runs before e2e. Needs CLERK_SECRET_KEY (doppler / .env) and the db up.
+cmd_seed() {
+  ( cd "$ROOT/backend" && DATABASE_URL="${DATABASE_URL:-postgresql://app:app@localhost:5433/keptcash}" ${RUN}uv run python -m app.seed_dev )
+}
+
 case "${1:-up}" in
   doctor)   cmd_doctor ;;
   install)  cmd_install ;;
@@ -205,6 +214,7 @@ case "${1:-up}" in
   restart)  cmd_restart "${2:-}" ;;
   attach)   cmd_attach ;;
   db-reset) cmd_db_reset ;;
+  seed)     cmd_seed ;;
   -h|--help|help) awk 'NR==1{next} /^#/{sub(/^# ?/,"");print;next}{exit}' "${BASH_SOURCE[0]}" ;;
-  *) die "unknown command '$1' (try: install|up|down|status|logs|restart|attach|db-reset)" ;;
+  *) die "unknown command '$1' (try: doctor|install|up|down|status|logs|restart|attach|db-reset|seed)" ;;
 esac

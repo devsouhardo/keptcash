@@ -39,6 +39,10 @@ One spec proves the real login flow. Every other spec uses
 `e2e/helpers/session.ts` (`authedContext`) — a real login executed once, storage
 state reused. No token/cookie bypass, ever.
 
+It logs in as the seeded dev users (`backend/app/seed_dev.py`, `*@dev.example.com`,
+shared `SEED_ADMIN_PASSWORD`, TOTP from `E2E_TOTP_SECRET`). Seed a fresh local db
+once with `scripts/dev-local.sh seed`; CI runs the same module before e2e.
+
 ## Rules
 
 - A red test is triaged (real bug / stale test / env), never assertion-loosened.

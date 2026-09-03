@@ -14,12 +14,14 @@ One command runs everything: `scripts/dev-local.sh up`. Mac + Linux.
 | web | `pnpm dev` in `frontend/` | 3000 |
 | worker | `uv run python -m app.worker` in `backend/` | — |
 
-Prerequisites: docker (Desktop/OrbStack on mac), tmux, uv, pnpm, doppler (secrets: `doppler login && doppler setup --no-interactive`, project `keptcash`; servers auto-run through `doppler run`, `.env` is the fallback). New machine: `scripts/dev-local.sh doctor` (checks tools/versions/arch with fix hints), then `scripts/dev-local.sh install`.
+Prerequisites: docker (Desktop/OrbStack on mac), tmux, uv, pnpm, doppler (secrets: `doppler login && doppler setup --no-interactive`, project `keptcash`; servers auto-run through `doppler run`, `.env` is the fallback), gcloud ADC for the LLM (`gcloud auth application-default login`, or `GEMINI_API_KEY`). New machine: `scripts/dev-local.sh doctor` (checks tools/versions/arch/ADC with fix hints), then `scripts/dev-local.sh install`, then after the first `up`: `scripts/dev-local.sh seed` (Clerk dev org + the `*@dev.example.com` users that e2e and `/verify` log in as; idempotent, CI runs the same).
 
-Subcommands: `doctor`, `install`, `up`, `down [--all]`, `status`, `logs <api|web>`, `restart <api|web>`, `attach`, `db-reset` (destructive, prompts).
+Subcommands: `doctor`, `install`, `up`, `down [--all]`, `status`, `logs <api|web|worker>`, `restart <api|web|worker>`, `attach`, `seed`, `db-reset` (destructive, prompts; re-`seed` after).
 
 Troubleshooting:
 - Port in use → `scripts/dev-local.sh status` shows which; a local Postgres on 5433 or stray `next dev` is the usual cause.
 - A window exited → `scripts/dev-local.sh logs <name>` shows why; `restart <name>` after fixing.
 - Postgres unhealthy → `docker compose logs db`; `db-reset` for a corrupted volume.
 - New migration not applied → re-run `scripts/dev-local.sh up` (the migrator runs pending files in `backend/migrations/` every time, in order).
+- e2e login fails / `authedContext` can't find a user → `scripts/dev-local.sh seed` (fresh db, or after `db-reset`).
+- Drafts/diagnosis 500 with a credentials error → no ADC; `doctor` shows the fix.
