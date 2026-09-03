@@ -169,3 +169,10 @@ draft/sent email, thread placeholder). Built from the mock variants Siam picked 
 evidence link and asserts it lands on the invoice. Also: #101 landed the queue `run_at` fix, so the local
 backend suite is fully green (174) for the first time on Linux; #19 parent closed.
 Refs: domains/l2-case-engine/README.md (updated), evidence/issue-22-*.png.
+
+## 2026-09-03 · #21 shipped — approval queue APIs (the human-send gate) · #backend #engine
+What: approve-send stores what the human actually sent (edited or not), records the decision + edit
+diff, queues `send_email` and moves the case to CONTACTED; reject-draft stores the reason and sends the
+case back to diagnosis. Idempotency-Key replays return the original result. Proven live with an authed
+staff session on the dev stack.
+Refs: domains/l2-case-engine/README.md (updated), evidence/issue-21-approval-api.txt.

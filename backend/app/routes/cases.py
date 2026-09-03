@@ -1,20 +1,33 @@
-"""Collection cases: the priority work queue and one case's detail (API §9).
+"""Collection cases: the priority work queue, one case's detail, and the
+human-send gate (approve-send / reject-draft) (API §9, planning pack §5, §11).
 
 Queue order is days-overdue desc, then balance desc — the oldest, largest
 money first. `days_overdue` reuses `app.metrics.days_overdue` so there is
 exactly one definition of "how late" in the codebase.
+
+Approvals: every decision is an `approvals` row. An `Idempotency-Key` header
+makes a replayed decision return its original result (looked up by
+tenant + key) instead of acting twice. Human edits are NOT re-run through
+the grounding checker: the person owns their edit, and the draft/sent diff
+is exactly the signal we want to keep (§2.2).
 """
 
 from __future__ import annotations
 
+import difflib
 from datetime import UTC, date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+import psycopg
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from pydantic import BaseModel
 
-from ..auth import CurrentUser, current_user
+from ..audit import audit
+from ..auth import CurrentUser, current_user, require_role
+from ..engine.state import Actor, Event, transition
 from ..metrics import InvoiceRow, days_overdue
+from ..queue import enqueue
 from ..tenancy import tenant_connection
 
 router = APIRouter()
@@ -155,6 +168,201 @@ def get_case(
             """,
             (user.tenant_id, case_id),
         ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Case not found")
+        draft = _latest_draft(conn, case_id)
+    payload = _serialize(row, datetime.now(UTC).date())
+    payload["draft"] = (
+        {
+            "communication_id": str(draft[0]),
+            "draft_body": draft[1],
+            "sent_body": draft[2],
+            "reject_reason": draft[3],
+        }
+        if draft
+        else None
+    )
+    return payload
+
+
+# ------------------------------------------------------------- approval gate
+
+
+class ApproveBody(BaseModel):
+    edited_draft: str | None = None
+
+
+class RejectBody(BaseModel):
+    reason: str
+
+
+def _latest_draft(conn: psycopg.Connection[Any], case_id: UUID) -> tuple[Any, ...] | None:
+    return conn.execute(
+        """
+        select id, draft_body, sent_body, reject_reason
+        from communications
+        where case_id = %s and direction = 'outbound' and draft_body is not null
+        order by occurred_at desc, id desc
+        limit 1
+        """,
+        (case_id,),
+    ).fetchone()
+
+
+def _replay(conn: psycopg.Connection[Any], key: str | None) -> dict[str, object] | None:
+    if key is None:
+        return None
+    row = conn.execute(
+        """
+        select a.case_id, a.communication_id, a.decision, a.was_edited,
+               c.draft_body, c.sent_body
+        from approvals a
+        join communications c on c.id = a.communication_id
+        where a.idempotency_key = %s
+        """,
+        (key,),
+    ).fetchone()
+    if row is None:
+        return None
+    case_id, comm_id, decision, was_edited, draft_body, sent_body = row
+    chars = _chars_changed(draft_body, sent_body) if decision == "approved" else None
+    return _decision_payload(case_id, comm_id, decision, was_edited, chars)
+
+
+def _decision_payload(
+    case_id: UUID, comm_id: UUID, decision: str, was_edited: bool | None,
+    chars_changed: int | None = None,
+) -> dict[str, object]:
+    return {
+        "case_id": str(case_id),
+        "communication_id": str(comm_id),
+        "decision": decision,
+        "was_edited": was_edited,
+        "chars_changed": chars_changed,
+        "state": "CONTACTED" if decision == "approved" else "DIAGNOSING",
+    }
+
+
+def _awaiting_approval(conn: psycopg.Connection[Any], tenant_id: UUID, case_id: UUID) -> None:
+    row = conn.execute(
+        "select state from collection_cases where tenant_id = %s and id = %s for update",
+        (tenant_id, case_id),
+    ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Case not found")
-    return _serialize(row, datetime.now(UTC).date())
+    if row[0] != "AWAITING_APPROVAL":
+        raise HTTPException(status_code=409, detail={"code": "invalid_state", "state": row[0]})
+
+
+def _chars_changed(before: str, after: str) -> int:
+    """Characters inserted + deleted between draft and sent text."""
+    changed = 0
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, before, after).get_opcodes():
+        if tag != "equal":
+            changed += (i2 - i1) + (j2 - j1)
+    return changed
+
+
+@router.post("/cases/{case_id}/approve-send")
+def approve_send(
+    case_id: UUID,
+    body: ApproveBody,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: CurrentUser = Depends(require_role("staff")),  # noqa: B008
+) -> dict[str, object]:
+    """Human clicks send: record the decision + edit, queue delivery, → CONTACTED."""
+
+    if body.edited_draft is not None and not body.edited_draft.strip():
+        raise HTTPException(status_code=422, detail="edited_draft must not be blank")
+
+    with tenant_connection(user.tenant_id) as conn:
+        if replay := _replay(conn, idempotency_key):
+            return replay
+        _awaiting_approval(conn, user.tenant_id, case_id)
+        draft = _latest_draft(conn, case_id)
+        if draft is None:
+            raise HTTPException(status_code=409, detail={"code": "no_draft"})
+        comm_id, draft_body, _, _ = draft
+        sent_body = body.edited_draft if body.edited_draft is not None else draft_body
+        was_edited = sent_body != draft_body
+        chars_changed = _chars_changed(draft_body, sent_body)
+
+        conn.execute(
+            "update communications set sent_body = %s where id = %s", (sent_body, comm_id)
+        )
+        conn.execute(
+            """
+            insert into approvals (tenant_id, case_id, communication_id, action_type, decided_by,
+                                   decided_at, decision, was_edited, idempotency_key)
+            values (%s, %s, %s, 'send_email', %s, now(), 'approved', %s, %s)
+            """,
+            (user.tenant_id, case_id, comm_id, user.id, was_edited, idempotency_key),
+        )
+        audit(
+            conn,
+            "user",
+            user.id,
+            "approval_decided",
+            "communication",
+            comm_id,
+            after={
+                "decision": "approved",
+                "was_edited": was_edited,
+                "chars_changed": chars_changed,
+            },
+        )
+        enqueue(
+            conn,
+            "send_email",
+            {"case_id": str(case_id), "communication_id": str(comm_id)},
+            user.tenant_id,
+        )
+        transition(conn, case_id, Event.SENT, actor=Actor("user", user.id))
+    return _decision_payload(case_id, comm_id, "approved", was_edited, chars_changed)
+
+
+@router.post("/cases/{case_id}/reject-draft")
+def reject_draft(
+    case_id: UUID,
+    body: RejectBody,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: CurrentUser = Depends(require_role("staff")),  # noqa: B008
+) -> dict[str, object]:
+    """Human rejects the draft with a reason: → DIAGNOSING and a fresh diagnosis."""
+
+    reason = body.reason.strip()
+    if not reason:
+        raise HTTPException(status_code=422, detail="reason must not be blank")
+
+    with tenant_connection(user.tenant_id) as conn:
+        if replay := _replay(conn, idempotency_key):
+            return replay
+        _awaiting_approval(conn, user.tenant_id, case_id)
+        draft = _latest_draft(conn, case_id)
+        if draft is None:
+            raise HTTPException(status_code=409, detail={"code": "no_draft"})
+        comm_id = draft[0]
+
+        conn.execute(
+            "update communications set reject_reason = %s where id = %s", (reason, comm_id)
+        )
+        conn.execute(
+            """
+            insert into approvals (tenant_id, case_id, communication_id, action_type, decided_by,
+                                   decided_at, decision, reason, idempotency_key)
+            values (%s, %s, %s, 'send_email', %s, now(), 'rejected', %s, %s)
+            """,
+            (user.tenant_id, case_id, comm_id, user.id, reason, idempotency_key),
+        )
+        audit(
+            conn,
+            "user",
+            user.id,
+            "approval_decided",
+            "communication",
+            comm_id,
+            after={"decision": "rejected", "reason": reason},
+        )
+        enqueue(conn, "diagnose_case", {"case_id": str(case_id)}, user.tenant_id)
+        transition(conn, case_id, Event.RETRY, actor=Actor("user", user.id))
+    return _decision_payload(case_id, comm_id, "rejected", None)

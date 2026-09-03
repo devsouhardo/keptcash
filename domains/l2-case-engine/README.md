@@ -42,6 +42,7 @@ per run.
 `evidence/issue-49-llm-diagnosis.txt` — fake-transport transcript + the exact prompt with the hostile reply neutralised inside the delimiters.
 `evidence/issue-51-draft-pipeline.txt` — fake-transport transcript + the per-blocker system prompt selection.
 `evidence/issue-22-cases-queue.png`, `evidence/issue-22-case-detail.png` — the two screens on the dev stack.
+`evidence/issue-21-approval-api.txt` — authed approve-send (edited + idempotent replay), 422/409 guards, approvals row, send_email queued.
 `evidence/issue-48-rule-diagnosis.txt` — the real worker diagnosed the dev case `missing_po` with a validated evidence ref.
 
 ## Metrics
@@ -90,3 +91,10 @@ per run. 13 fake-transport tests. #20 parent closes with this.
 invoices CSS/format helpers; evidence refs link invoice → `/invoices/{id}`, customer → the case's invoice
 (no customer screen yet), other entities render as text. e2e: layered queue/count/state checks + click an
 evidence link and land on the invoice. Gate: 174 backend, 16 e2e green.
+2026-09-03 | #21 — `POST /cases/{id}/approve-send` (staff+, `edited_draft?`, blank → 422, wrong state → 409
+`invalid_state`): `sent_body`, `approvals` row (`was_edited`), `approval_decided` audit with chars changed
+(difflib), `send_email` job, `transition(SENT)`. `POST /cases/{id}/reject-draft` (`reason` required):
+`communications.reject_reason` (migration 0007), `approvals` row, `diagnose_case` job, `transition(RETRY)`.
+`Idempotency-Key` → `approvals.idempotency_key` (unique per tenant); replay returns the original payload.
+Human edits are NOT re-checked (documented). `GET /cases/{id}` carries `draft`. 8 tests; live-proven via
+an authed staff session against the dev stack (`evidence/issue-21-approval-api.txt`).
