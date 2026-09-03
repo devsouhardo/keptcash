@@ -13,6 +13,7 @@ import psycopg
 
 from .connectors.qbo_sync import qbo_sync
 from .engine.diagnose import diagnose_case, diagnose_case_llm
+from .engine.draft import draft_email
 from .engine.opener import open_cases
 from .queue import Job, claim_one, enqueue, mark_done, retry_or_fail
 from .tenancy import admin_connection, tenant_connection
@@ -25,6 +26,7 @@ HANDLERS: dict[str, Handler] = {
     "open_cases": open_cases,
     "diagnose_case": diagnose_case,
     "diagnose_case_llm": diagnose_case_llm,
+    "draft_email": draft_email,
 }
 RECURRING: dict[str, timedelta] = {
     "qbo_sync": timedelta(minutes=5),

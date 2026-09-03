@@ -40,6 +40,7 @@ per run.
 `evidence/issue-16-state-guard.txt` — raw `UPDATE collection_cases SET state` rejected on the dev db.
 `evidence/issue-17-cases-api.txt` — authed `GET /cases` + detail returning the case the real worker opened.
 `evidence/issue-49-llm-diagnosis.txt` — fake-transport transcript + the exact prompt with the hostile reply neutralised inside the delimiters.
+`evidence/issue-51-draft-pipeline.txt` — fake-transport transcript + the per-blocker system prompt selection.
 `evidence/issue-48-rule-diagnosis.txt` — the real worker diagnosed the dev case `missing_po` with a validated evidence ref.
 
 ## Metrics
@@ -78,3 +79,8 @@ JSON (6-value enum, confidence, rationale, evidence_wanted); malformed → one r
 (model, prompt_version, summed tokens, ceil'd cost from a per-model cents table, action, confidence,
 rationale in external_result) + 3 `agent_actions`. 8 fake-transport tests. Prompt-capture test proves the
 hostile reply sat inside the delimiters with its own closing tag neutralised. No live run: no key.
+2026-09-03 | #51 — `app/engine/draft.py`: facts from rows (`format_usd` is the one backend money formatter;
+`due_date` ISO + `due_date_text`), `draft_v1.md` preamble + one `## <blocker>` section, `Task.DRAFT` JSON
+{subject, body}; `grounding.check` → violations fed back once → still failing → `draft_rejected` audit +
+ESCALATE; pass → outbound `communications.draft_body` ("Subject: …\n\n<body>") + DRAFT_READY. `agent_runs`
+per run. 13 fake-transport tests. #20 parent closes with this.

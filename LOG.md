@@ -155,3 +155,10 @@ untrusted data; schema-validated output, retry-then-escalate, tenant confidence 
 features only, and a full `agent_runs` + `agent_actions` trace with a cost estimate per run. #19 parent
 is complete once this merges. Live evidence still waits on an `ANTHROPIC_API_KEY` in Doppler.
 Refs: domains/l2-case-engine/README.md (updated), evidence/issue-49-llm-diagnosis.txt.
+
+## 2026-09-03 · #51 shipped — grounded draft pipeline · #ai #engine
+What: `draft_email` handler writes the collection email around ledger facts with the per-blocker
+template, runs the hard-fail grounding checker, retries once with the violations, escalates otherwise,
+and on a pass stores the draft and moves the case to AWAITING_APPROVAL. Every run is an `agent_runs`
+row. Live evidence waits on the API key.
+Refs: domains/l2-case-engine/README.md (updated), evidence/issue-51-draft-pipeline.txt.
