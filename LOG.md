@@ -176,3 +176,11 @@ diff, queues `send_email` and moves the case to CONTACTED; reject-draft stores t
 case back to diagnosis. Idempotency-Key replays return the original result. Proven live with an authed
 staff session on the dev stack.
 Refs: domains/l2-case-engine/README.md (updated), evidence/issue-21-approval-api.txt.
+
+## 2026-09-03 · #23 shipped — approval queue UI, the human clicks send · #frontend #engine
+What: `/approvals` lists drafts waiting, opens each in an editor with the ledger facts and evidence
+beside it, and sends the (possibly edited) text or rejects with a reason via a server action. e2e proves
+the edit lands in `sent_body` and the case moves to CONTACTED. Found and filed: the API has no CORS, so
+browser-side writes (incl. M1's Sync now) fail — [[api-has-no-cors-browser-writes-fail]]. M2 epic done.
+Refs: domains/l2-case-engine/README.md (updated), signals/api-has-no-cors-browser-writes-fail.md (new),
+evidence/issue-23-approvals*.png.

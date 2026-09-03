@@ -15,7 +15,7 @@ from [[qbo-sync]]. Produces: one merged PR per issue, evidence in `evidence/`, a
 per run.
 
 ## Current focus
-#22 cases UI (PR #102) and #21 approval APIs (PR #104) open. Then #23 (mock pick P-A).
+#23 approval UI — PR open, the last M2 issue. After it: epic #39 closes; live LLM evidence for #18/#49/#51 still waits on an `ANTHROPIC_API_KEY` in Doppler.
 
 ## Constraints this loop must respect
 - Golden rules 3 and 4 are this loop's whole point: the LLM writes prose and labels only, and
@@ -34,7 +34,7 @@ per run.
 - [x] #51 — draft pipeline, **PR #103** open. Live run pending the key.
 - [ ] #21 — approval APIs. Branch `feat/21-approval-api` ready, live-proven; PR after #51.
 - [x] #22 — case queue + detail UI (mock picks Q-A + D-A). Branch `feat/22-cases-ui`.
-- [ ] #23 — approval UI.
+- [x] #23 — approval UI (mock pick P-A). Branch `feat/23-approval-ui`.
 
 ## Evidence & analysis
 `evidence/issue-16-state-guard.txt` — raw `UPDATE collection_cases SET state` rejected on the dev db.
@@ -43,6 +43,7 @@ per run.
 `evidence/issue-51-draft-pipeline.txt` — fake-transport transcript + the per-blocker system prompt selection.
 `evidence/issue-22-cases-queue.png`, `evidence/issue-22-case-detail.png` — the two screens on the dev stack.
 `evidence/issue-21-approval-api.txt` — authed approve-send (edited + idempotent replay), 422/409 guards, approvals row, send_email queued.
+`evidence/issue-23-approvals.png`, `evidence/issue-23-approvals-edited.png` — the editor before/after an edit.
 `evidence/issue-48-rule-diagnosis.txt` — the real worker diagnosed the dev case `missing_po` with a validated evidence ref.
 
 ## Metrics
@@ -98,3 +99,10 @@ evidence link and land on the invoice. Gate: 174 backend, 16 e2e green.
 `Idempotency-Key` → `approvals.idempotency_key` (unique per tenant); replay returns the original payload.
 Human edits are NOT re-checked (documented). `GET /cases/{id}` carries `draft`. 8 tests; live-proven via
 an authed staff session against the dev stack (`evidence/issue-21-approval-api.txt`).
+2026-09-03 | #23 — `/approvals` (P-A): AWAITING_APPROVAL table on top, selected case's editor below —
+textarea left, facts panel (invoice number, amount, due date, days overdue, customer, blocker) + evidence
+links right, Send / Reject-with-reason under the editor. Approve/reject run as a **server action**
+(`actions.ts`): the API has no CORS layer, so a browser POST with Authorization is refused — filed
+[[api-has-no-cors-browser-writes-fail]] (also breaks the M1 Sync-now button). One Idempotency-Key per
+editor mount. e2e: edit → send → `GET /cases/{id}` shows CONTACTED + the edit in `sent_body`; reject
+stores the reason; empty reason disabled client-side. Gate: 206 backend, 17 e2e.

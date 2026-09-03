@@ -1,0 +1,153 @@
+.table {
+  display: grid;
+  grid-template-columns:
+    minmax(160px, 2fr) minmax(110px, 1fr) minmax(110px, 1fr) minmax(110px, 1fr)
+    minmax(160px, 1.2fr);
+  margin-top: 20px;
+  border: 1px solid #242424;
+}
+
+.rowSelected .cell {
+  background: #111;
+}
+
+.editor {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: 1.4fr 1fr;
+  margin-top: 24px;
+}
+
+@media (max-width: 900px) {
+  .editor {
+    grid-template-columns: 1fr;
+  }
+}
+
+.box {
+  border: 1px solid #242424;
+  padding: 12px;
+}
+
+.box h2 {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #a4a4a4;
+}
+
+.textarea {
+  width: 100%;
+  min-height: 280px;
+  background: #000;
+  color: #fff;
+  border: 1px solid #242424;
+  padding: 12px;
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  resize: vertical;
+}
+
+.textarea:focus {
+  outline: none;
+  border-color: #fff;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.send,
+.reject {
+  padding: 7px 14px;
+  font-size: 13px;
+  border: 1px solid #fff;
+  background: #fff;
+  color: #000;
+  cursor: pointer;
+}
+
+.reject {
+  background: #000;
+  color: #fff;
+  border-color: #242424;
+}
+
+.send:disabled,
+.reject:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.reason {
+  background: #000;
+  color: #fff;
+  border: 1px solid #242424;
+  padding: 7px 10px;
+  font-size: 13px;
+  min-width: 240px;
+  flex: 1;
+}
+
+.hint {
+  color: #a4a4a4;
+  font-size: 12px;
+}
+
+.error {
+  margin-top: 10px;
+  border: 1px solid #fff;
+  padding: 8px 10px;
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+}
+
+.facts {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.facts td {
+  padding: 6px 0;
+  border-bottom: 1px solid #161616;
+  vertical-align: top;
+  font-size: 13px;
+}
+
+.facts td:first-child {
+  color: #a4a4a4;
+  width: 40%;
+  padding-right: 10px;
+}
+
+.facts tr:last-child td {
+  border-bottom: none;
+}
+
+.evidence {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.evidence li {
+  padding: 8px 0;
+  border-bottom: 1px solid #161616;
+  font-size: 13px;
+}
+
+.evidence li:last-child {
+  border-bottom: none;
+}
+
+.note {
+  display: block;
+  color: #a4a4a4;
+  font-size: 12px;
+}
