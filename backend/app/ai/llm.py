@@ -4,11 +4,19 @@ One function, `complete()`, routes each `Task` to a model via env and returns
 an `LLMResult` carrying the fields `agent_runs` records. The model writes
 prose and labels; every fact it sees is injected by the caller from rows.
 
-Uses the official `anthropic` SDK rather than hand-rolled httpx calls: it
-already gives typed errors (`RateLimitError`, `APIStatusError`...), bounded
-retries with `retry-after` handling, and structured output via
-`output_config` — re-implementing those is more code to audit, not less.
-Tests plug a fake transport into the SDK's http client, so nothing is lost.
+Provider: Gemini on **Vertex AI** through the official `google-genai` SDK
+(Siam's call, 2026-09-03; the Anthropic client it replaces lived here from
+#18 to this change). The SDK gives typed errors (`ClientError`/`ServerError`),
+bounded retries, and native JSON-schema output — re-implementing those is
+more code to audit, not less. Tests plug an `httpx.MockTransport` into the
+SDK's http client, so nothing is lost.
+
+Auth is Application Default Credentials (`gcloud auth application-default
+login` locally, workload identity in prod), or a service-account JSON in
+`GOOGLE_SERVICE_ACCOUNT_JSON` for environments that only have env vars
+(Doppler → CI). `GOOGLE_CLOUD_PROJECT` is required; `GOOGLE_CLOUD_LOCATION`
+defaults to `global`. Setting `GEMINI_API_KEY` instead routes the same calls
+to the Gemini Developer API.
 """
 
 from __future__ import annotations
@@ -22,13 +30,17 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-import anthropic
+from google import genai
+from google.genai import types
+from google.oauth2 import service_account
 
 logger = logging.getLogger(__name__)
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
-MAX_RETRIES = 1  # one retry on 429/5xx, then the error surfaces to the caller
-MAX_TOKENS = 4096
+MAX_ATTEMPTS = 2  # the original call + one retry on 429/5xx, then the error surfaces
+RETRYABLE_STATUS = [429, 500, 502, 503, 504]
+MAX_OUTPUT_TOKENS = 4096
+DEFAULT_LOCATION = "global"
 
 UNTRUSTED_OPEN = "<untrusted_customer_content>"
 UNTRUSTED_CLOSE = "</untrusted_customer_content>"
@@ -43,12 +55,13 @@ class Task(StrEnum):
     EXTRACT = "EXTRACT"
 
 
-# Env var + default per task. Defaults mirror .env.example.
+# Env var + default per task. Defaults mirror .env.example: the latest Flash
+# for reasoning/prose, Flash-Lite for cheap labels and extraction.
 _ROUTING: dict[Task, tuple[str, str]] = {
-    Task.DIAGNOSIS: ("LLM_MODEL_DIAGNOSIS", "claude-sonnet-5"),
-    Task.CLASSIFY: ("LLM_MODEL_CLASSIFY", "claude-haiku-4-5-20251001"),
-    Task.DRAFT: ("LLM_MODEL_DRAFT", "claude-sonnet-5"),
-    Task.EXTRACT: ("LLM_MODEL_EXTRACT", "claude-haiku-4-5-20251001"),
+    Task.DIAGNOSIS: ("LLM_MODEL_DIAGNOSIS", "gemini-3.8-flash"),
+    Task.CLASSIFY: ("LLM_MODEL_CLASSIFY", "gemini-3.5-flash-lite"),
+    Task.DRAFT: ("LLM_MODEL_DRAFT", "gemini-3.8-flash"),
+    Task.EXTRACT: ("LLM_MODEL_EXTRACT", "gemini-3.5-flash-lite"),
 }
 
 
@@ -110,12 +123,42 @@ def quote_untrusted(text: str) -> str:
     )
 
 
+def _credentials() -> service_account.Credentials | None:
+    raw = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON")
+    if not raw:
+        return None  # fall back to Application Default Credentials
+    return service_account.Credentials.from_service_account_info(
+        json.loads(raw), scopes=["https://www.googleapis.com/auth/cloud-platform"]
+    )
+
+
+def retry_options() -> types.HttpRetryOptions:
+    return types.HttpRetryOptions(
+        attempts=MAX_ATTEMPTS, initial_delay=0.5, http_status_codes=RETRYABLE_STATUS
+    )
+
+
+def _client() -> genai.Client:
+    http_options = types.HttpOptions(retry_options=retry_options())
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if api_key:
+        # Escape hatch: the Gemini Developer API (AI Studio key) speaks the
+        # same models/SDK; useful when the GCP billing account is blocked.
+        return genai.Client(api_key=api_key, http_options=http_options)
+    project = os.environ.get("GOOGLE_CLOUD_PROJECT")
+    if not project:
+        raise RuntimeError("set GOOGLE_CLOUD_PROJECT (Vertex AI) or GEMINI_API_KEY (Developer API)")
+    return genai.Client(
+        vertexai=True,
+        project=project,
+        location=os.environ.get("GOOGLE_CLOUD_LOCATION") or DEFAULT_LOCATION,
+        credentials=_credentials(),
+        http_options=http_options,
+    )
+
+
 def _reject_constant(name: str) -> None:
     raise ValueError(f"{name} is not valid JSON")
-
-
-def _client() -> anthropic.Anthropic:
-    return anthropic.Anthropic(max_retries=MAX_RETRIES)
 
 
 def _validate(value: object, schema: dict[str, Any]) -> None:
@@ -164,41 +207,40 @@ def complete(
     Prompt bodies are never logged: they may contain customer data."""
 
     model = model_for(task)
-    params: dict[str, Any] = {
-        "model": model,
-        "max_tokens": MAX_TOKENS,
-        "system": system,
-        "messages": [{"role": "user", "content": user}],
-    }
-    if json_schema is not None:
-        params["output_config"] = {"format": {"type": "json_schema", "schema": json_schema}}
+    config = types.GenerateContentConfig(
+        system_instruction=system,
+        max_output_tokens=MAX_OUTPUT_TOKENS,
+        response_mime_type="application/json" if json_schema is not None else None,
+        response_json_schema=json_schema,
+    )
 
+    client = _client()  # keep a reference: a temporary Client closes its http pool on GC
     started = time.monotonic()
-    response = _client().messages.create(**params)
+    response = client.models.generate_content(model=model, contents=user, config=config)
     latency_ms = int((time.monotonic() - started) * 1000)
 
-    text = "".join(block.text for block in response.content if block.type == "text")
+    text = response.text or ""
+    usage = response.usage_metadata
+    tokens_in = (usage.prompt_token_count if usage else None) or 0
+    tokens_out = (usage.candidates_token_count if usage else None) or 0
     logger.info(
         "llm task=%s model=%s prompt_version=%s tokens_in=%s tokens_out=%s latency_ms=%s",
-        task.value, model, prompt_version,
-        response.usage.input_tokens, response.usage.output_tokens, latency_ms,
+        task.value, model, prompt_version, tokens_in, tokens_out, latency_ms,
     )
 
     parsed: dict[str, Any] | None = None
     if json_schema is not None:
-        usage = {
-            "tokens_in": response.usage.input_tokens,
-            "tokens_out": response.usage.output_tokens,
-        }
         try:
             # NaN/Infinity are not JSON; json.loads accepts them by default and
             # Postgres jsonb does not, so refuse them here.
             parsed = json.loads(text, parse_constant=_reject_constant)
             _validate(parsed, json_schema)
         except ValueError as exc:  # JSONDecodeError is a ValueError
-            raise LLMSchemaError(f"reply is not JSON: {exc}", **usage) from exc
+            raise LLMSchemaError(
+                f"reply is not JSON: {exc}", tokens_in=tokens_in, tokens_out=tokens_out
+            ) from exc
         except LLMSchemaError as exc:
-            raise LLMSchemaError(str(exc), **usage) from exc
+            raise LLMSchemaError(str(exc), tokens_in=tokens_in, tokens_out=tokens_out) from exc
         assert isinstance(parsed, dict)
 
     return LLMResult(
@@ -206,7 +248,7 @@ def complete(
         json=parsed,
         model=model,
         prompt_version=prompt_version,
-        tokens_in=response.usage.input_tokens,
-        tokens_out=response.usage.output_tokens,
+        tokens_in=tokens_in,
+        tokens_out=tokens_out,
         latency_ms=latency_ms,
     )

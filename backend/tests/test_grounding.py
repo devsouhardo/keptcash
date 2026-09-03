@@ -114,4 +114,4 @@ def test_every_violation_is_reported_not_just_the_first() -> None:
 def test_module_is_pure() -> None:
     import app.engine.grounding as grounding
 
-    assert not any(name in dir(grounding) for name in ("psycopg", "anthropic", "httpx"))
+    assert not any(name in dir(grounding) for name in ("psycopg", "genai", "httpx"))

@@ -284,10 +284,13 @@ RECENT_COMMUNICATIONS = 5
 # Cents per 1M tokens (input, output); unknown models cost 0 and are flagged in
 # the run's external_result so nobody mistakes 0 for free.
 MODEL_COST_CENTS_PER_MTOK: dict[str, tuple[int, int]] = {
-    "claude-opus-5": (500, 2500),
-    "claude-sonnet-5": (200, 1000),
-    "claude-haiku-4-5-20251001": (100, 500),
-    "claude-haiku-4-5": (100, 500),
+    # Gemini list prices, paid tier, standard, ≤200k context (ai.google.dev/gemini-api/docs/pricing)
+    "gemini-3.8-flash": (75, 375),
+    "gemini-3.7-flash": (75, 375),
+    "gemini-3.5-flash-lite": (30, 250),
+    "gemini-3.1-flash-lite": (25, 150),
+    "gemini-2.5-flash": (30, 250),
+    "gemini-2.5-flash-lite": (10, 40),
 }
 
 # Which row a feature name points at when the model cites it as evidence.

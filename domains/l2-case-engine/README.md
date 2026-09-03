@@ -1,7 +1,7 @@
 ---
 kind: domain
 domain: l2-case-engine
-status: paused
+status: active
 goal: Ship M2 (rung L2) — an overdue invoice flows NEW → AWAITING_APPROVAL with an evidence-linked, grounded draft a human can edit and queue-send; every step proven against the running stack.
 cadence: manual
 ---
@@ -15,7 +15,7 @@ from [[qbo-sync]]. Produces: one merged PR per issue, evidence in `evidence/`, a
 per run.
 
 ## Current focus
-**Every M2 issue is merged and closed; epic #39 closed 2026-09-03.** Open items for whoever picks up M3: an `ANTHROPIC_API_KEY` in Doppler (then re-queue `diagnose_case_llm` / `draft_email` on the dev cases for live evidence) and [[api-has-no-cors-browser-writes-fail]].
+LLM provider switched to **Gemini on Vertex AI** (Siam, 2026-09-03; replaces Anthropic for this and all future issues). PR open. Live call blocked by Google's billing gate on the `ledgercross-billing` account ("Lightning dunning decision is deny") — needs Siam in the GCP console; `GEMINI_API_KEY` is the escape hatch. Then: [[api-has-no-cors-browser-writes-fail]].
 
 ## Constraints this loop must respect
 - Golden rules 3 and 4 are this loop's whole point: the LLM writes prose and labels only, and
@@ -107,3 +107,9 @@ links right, Send / Reject-with-reason under the editor. Approve/reject run as a
 editor mount. e2e: edit → send → `GET /cases/{id}` shows CONTACTED + the edit in `sent_body`; reject
 stores the reason; empty reason disabled client-side. Gate: 206 backend, 17 e2e.
 2026-09-03 | M2 closed — 12 sub-issues, 11 PRs (#95–#105 minus #101 which was the queue fix). Summary on #39.
+2026-09-03 | provider swap — `app/ai/llm.py` now on `google-genai` (Vertex AI, ADC or `GOOGLE_SERVICE_ACCOUNT_JSON`,
+`GEMINI_API_KEY` alternative); routing defaults gemini-3.8-flash (DIAGNOSIS/DRAFT) and gemini-3.5-flash-lite
+(CLASSIFY/EXTRACT); `HttpRetryOptions(attempts=2)` on 429/5xx; `response_json_schema` for structured output.
+Shared `tests/fake_llm.py` fakes Vertex over `httpx.MockTransport`; 206 tests green. Doppler updated
+(`LLM_MODEL_*`, `GOOGLE_CLOUD_PROJECT=keptcash`, `GOOGLE_CLOUD_LOCATION=global`); Vertex AI API enabled on
+`keptcash`. Live call → 403 "Lightning dunning decision is deny" = billing-account block, not code.

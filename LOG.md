@@ -184,3 +184,10 @@ the edit lands in `sent_body` and the case moves to CONTACTED. Found and filed: 
 browser-side writes (incl. M1's Sync now) fail — [[api-has-no-cors-browser-writes-fail]]. M2 epic done.
 Refs: domains/l2-case-engine/README.md (updated), signals/api-has-no-cors-browser-writes-fail.md (new),
 evidence/issue-23-approvals*.png.
+
+## 2026-09-03 · LLM provider switched to Gemini on Vertex AI · #ai #infra
+What: `backend/app/ai/llm.py` re-implemented on the official `google-genai` SDK; same `complete()`
+contract, same tests (206 green on a fake Vertex transport), model defaults gemini-3.8-flash /
+gemini-3.5-flash-lite, Doppler + `.env.example` + SETUP + planning pack updated, Anthropic dependency
+removed. Live smoke blocked by a billing hold on the GCP billing account, not by code.
+Refs: domains/l2-case-engine/README.md (updated).

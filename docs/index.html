@@ -556,7 +556,7 @@ Interactive system diagrams are linked in <a href="#diagrams">section 6</a>. For
     <rect x="520" y="140" width="150" height="60" rx="6" fill="#0d0d0d" stroke="#4ade80"/><text x="595" y="164" fill="#4ade80">Postgres 16</text><text x="595" y="181" fill="#9a9a9a" font-size="11">pgvector + pgai + queue</text>
     <rect x="520" y="222" width="150" height="44" rx="6" fill="#0d0d0d" stroke="#c084fc"/><text x="595" y="241" fill="#c084fc">Vectorizer worker</text><text x="595" y="258" fill="#9a9a9a" font-size="11">pgai embeds</text>
     <rect x="750" y="60" width="190" height="44" rx="6" fill="#0d0d0d" stroke="#fbbf24"/><text x="845" y="79" fill="#fbbf24">Cloudflare R2</text><text x="845" y="96" fill="#9a9a9a" font-size="11">attachments + nightly DB backups</text>
-    <rect x="750" y="130" width="190" height="60" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="845" y="152">SaaS APIs</text><text x="845" y="169" fill="#9a9a9a" font-size="11">Intuit QBO, Gmail,</text><text x="845" y="183" fill="#9a9a9a" font-size="11">Anthropic, OpenAI embeds</text>
+    <rect x="750" y="130" width="190" height="60" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="845" y="152">SaaS APIs</text><text x="845" y="169" fill="#9a9a9a" font-size="11">Intuit QBO, Gmail,</text><text x="845" y="183" fill="#9a9a9a" font-size="11">Vertex AI (Gemini), OpenAI embeds</text>
     <rect x="750" y="216" width="190" height="44" rx="6" fill="#0d0d0d" stroke="#2a2a2a"/><text x="845" y="235">Sentry + Resend</text><text x="845" y="252" fill="#9a9a9a" font-size="11">errors, app transactional mail</text>
   </g>
   <g stroke="#9a9a9a" fill="none" marker-end="url(#d1)">
@@ -575,7 +575,7 @@ Interactive system diagrams are linked in <a href="#diagrams">section 6</a>. For
 <tr><th>Where</th><th>What runs there</th><th>Notes</th></tr>
 <tr><td><b>Dokploy VPS</b></td><td>Next.js frontend, FastAPI api, engine worker (sync + case scheduler, same image, different command), Postgres 16 (pgvector + pgai + the job queue), pgai vectorizer worker</td><td>One compose stack, one deploy surface. Dokploy handles builds, TLS certs behind Cloudflare, env vars, restarts. The job queue is a Postgres table (<code>SKIP LOCKED</code>); scheduling is a loop in the worker. No Redis, no broker, no cron service.</td></tr>
 <tr><td><b>Cloudflare</b></td><td>DNS, proxied TLS, WAF + edge rate limiting, <b>R2</b> for original attachments and nightly <code>pg_dump</code>/WAL backups</td><td>Thin on purpose. R2 has zero egress fees and keeps customer files off the VPS disk. No Workers, no AutoRAG, no Pages: compute stays on the VPS where the database is.</td></tr>
-<tr><td><b>SaaS APIs (called, not hosted)</b></td><td>Intuit QBO (sandbox then prod), Gmail API, Anthropic (LLM), OpenAI (embeddings via pgai), later Cohere rerank</td><td>Collection emails send through each tenant's own Gmail, so no bulk-email service is in the money path.</td></tr>
+<tr><td><b>SaaS APIs (called, not hosted)</b></td><td>Intuit QBO (sandbox then prod), Gmail API, Vertex AI Gemini (LLM), OpenAI (embeddings via pgai), later Cohere rerank</td><td>Collection emails send through each tenant's own Gmail, so no bulk-email service is in the money path.</td></tr>
 <tr><td><b>Small SaaS</b></td><td>Sentry (errors), Resend or SMTP (app transactional mail: password reset, approval notifications)</td><td>Free tiers cover the pilot.</td></tr>
 </table>
 
@@ -592,7 +592,7 @@ Interactive system diagrams are linked in <a href="#diagrams">section 6</a>. For
 <table>
 <tr><th>Layer</th><th>Tool / service</th><th>Used for</th><th>Cost / account</th></tr>
 <tr><td rowspan="6">Runtime APIs</td><td>Clerk</td><td>Auth: login UI, sessions, MFA, Organizations-as-tenants; backend verifies its JWTs, webhooks sync user/role mirrors</td><td class="warn">Free to 10k MAU; custom org roles + MFA sit on the Pro tier (~$25/mo + add-ons) — budget Pro from the pilot</td></tr>
-<tr><td>Anthropic API</td><td>LLM: diagnosis, classification, drafting (model per task via the provider abstraction)</td><td class="warn">Paid per token; one team API key</td></tr>
+<tr><td>Vertex AI (Gemini)</td><td>LLM: diagnosis, classification, drafting (model per task via the provider abstraction; switched from Anthropic 2026-09-03)</td><td class="warn">Paid per token; GCP project `keptcash` with billing</td></tr>
 <tr><td>OpenAI API</td><td>Embeddings only (<code>text-embedding-3-small</code> via the pgai vectorizer)</td><td class="warn">Paid per token; small volumes</td></tr>
 <tr><td>Intuit Developer (QBO)</td><td>Accounting sync; sandbox company for dev + e2e</td><td>Free; production keys need Intuit app review — start early</td></tr>
 <tr><td>Google Cloud (Gmail API)</td><td>Tenant mailbox send/read; dedicated test Google account for dev + e2e</td><td class="warn">Free tier — but Gmail scopes are RESTRICTED: production needs Google OAuth verification + an annual CASA security assessment (weeks of lead time, possible assessor cost). Start before the pilot.</td></tr>

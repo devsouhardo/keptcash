@@ -9,60 +9,35 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 
-import anthropic
-import httpx2
+import httpx
 import pytest
+from google.genai import errors
 
 from app.ai import llm
 from app.ai.llm import LLMResult, LLMSchemaError, Task, complete, load_prompt, quote_untrusted
-
-Responder = Callable[[httpx2.Request], httpx2.Response]
-
-
-def _message(text: str, *, tokens_in: int = 11, tokens_out: int = 7) -> httpx2.Response:
-    return httpx2.Response(
-        200,
-        json={
-            "id": "msg_test",
-            "type": "message",
-            "role": "assistant",
-            "model": "claude-test",
-            "content": [{"type": "text", "text": text}],
-            "stop_reason": "end_turn",
-            "stop_sequence": None,
-            "usage": {"input_tokens": tokens_in, "output_tokens": tokens_out},
-        },
-    )
+from tests.fake_llm import Fake, install_fake
+from tests.fake_llm import gemini_response as _message
 
 
 @pytest.fixture
-def fake(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[list[httpx2.Request], list[Responder]]]:
-    """Route the SDK through a MockTransport; tests push responders in order."""
-    requests: list[httpx2.Request] = []
-    responders: list[Responder] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        requests.append(request)
-        return responders.pop(0)(request)
-
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
-    monkeypatch.setattr(
-        llm,
-        "_client",
-        lambda: anthropic.Anthropic(
-            api_key="test-key",
-            max_retries=llm.MAX_RETRIES,
-            http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(handler)),
-        ),
-    )
-    yield requests, responders
-    assert not responders, "unused fake responses"
+def fake(monkeypatch: pytest.MonkeyPatch) -> Iterator[Fake]:
+    yield from install_fake(monkeypatch)
 
 
-def _body(request: httpx2.Request) -> dict[str, object]:
+def _body(request: httpx.Request) -> dict[str, object]:
     return json.loads(request.content)
+
+
+def _system(request: httpx.Request) -> str:
+    body = _body(request)
+    return "".join(part["text"] for part in body["systemInstruction"]["parts"])  # type: ignore[index]
+
+
+def _user(request: httpx.Request) -> str:
+    body = _body(request)
+    return "".join(p["text"] for c in body["contents"] for p in c["parts"])  # type: ignore[index]
 
 
 @pytest.mark.parametrize(
@@ -75,7 +50,7 @@ def _body(request: httpx2.Request) -> dict[str, object]:
     ],
 )
 def test_model_routing_per_task(
-    fake: tuple[list[httpx2.Request], list[Responder]],
+    fake: Fake,
     monkeypatch: pytest.MonkeyPatch,
     task: Task,
     env: str,
@@ -87,10 +62,11 @@ def test_model_routing_per_task(
 
     result = complete(task, system="sys", user="usr", prompt_version="t_v1")
 
-    body = _body(requests[0])
-    assert body["model"] == expected
-    assert body["system"] == "sys"
-    assert body["messages"] == [{"role": "user", "content": "usr"}]
+    # Vertex puts the model in the path, not the body.
+    assert f"/models/{expected}:generateContent" in str(requests[0].url)
+    assert "test-project" in str(requests[0].url)
+    assert _system(requests[0]) == "sys"
+    assert _user(requests[0]) == "usr"
     assert isinstance(result, LLMResult)
     assert result.text == "hello"
     assert result.json is None
@@ -103,8 +79,8 @@ def test_model_routing_per_task(
 def test_defaults_come_from_env_example(monkeypatch: pytest.MonkeyPatch) -> None:
     for env, _default in llm._ROUTING.values():
         monkeypatch.delenv(env, raising=False)
-    assert llm.model_for(Task.DIAGNOSIS) == "claude-sonnet-5"
-    assert llm.model_for(Task.CLASSIFY) == "claude-haiku-4-5-20251001"
+    assert llm.model_for(Task.DIAGNOSIS) == "gemini-3.8-flash"
+    assert llm.model_for(Task.CLASSIFY) == "gemini-3.5-flash-lite"
 
 
 SCHEMA = {
@@ -119,7 +95,7 @@ SCHEMA = {
 
 
 def test_json_schema_requests_structured_output_and_parses(
-    fake: tuple[list[httpx2.Request], list[Responder]],
+    fake: Fake,
 ) -> None:
     requests, responders = fake
     responders.append(lambda _r: _message('{"label": "PROMISE", "confidence": 0.9}'))
@@ -128,9 +104,9 @@ def test_json_schema_requests_structured_output_and_parses(
         Task.CLASSIFY, system="s", user="u", json_schema=SCHEMA, prompt_version="c_v1"
     )
 
-    assert _body(requests[0])["output_config"] == {
-        "format": {"type": "json_schema", "schema": SCHEMA}
-    }
+    generation = _body(requests[0])["generationConfig"]
+    assert generation["responseMimeType"] == "application/json"  # type: ignore[index]
+    assert generation["responseJsonSchema"] == SCHEMA  # type: ignore[index]
     assert result.json == {"label": "PROMISE", "confidence": 0.9}
 
 
@@ -145,7 +121,7 @@ def test_json_schema_requests_structured_output_and_parses(
     ],
 )
 def test_schema_mismatch_raises(
-    fake: tuple[list[httpx2.Request], list[Responder]], bad: str
+    fake: Fake, bad: str
 ) -> None:
     _, responders = fake
     responders.append(lambda _r: _message(bad))
@@ -154,10 +130,10 @@ def test_schema_mismatch_raises(
 
 
 def test_retries_once_on_429_then_succeeds(
-    fake: tuple[list[httpx2.Request], list[Responder]],
+    fake: Fake,
 ) -> None:
     requests, responders = fake
-    responders.append(lambda _r: httpx2.Response(429, headers={"retry-after": "0"}))
+    responders.append(lambda _r: httpx.Response(429, json={"error": {"message": "slow down"}}))
     responders.append(lambda _r: _message("ok"))
 
     assert complete(Task.CLASSIFY, system="s", user="u", prompt_version="v").text == "ok"
@@ -165,13 +141,13 @@ def test_retries_once_on_429_then_succeeds(
 
 
 def test_retries_once_on_5xx_then_surfaces(
-    fake: tuple[list[httpx2.Request], list[Responder]],
+    fake: Fake,
 ) -> None:
     requests, responders = fake
-    responders.append(lambda _r: httpx2.Response(503, headers={"retry-after": "0"}))
-    responders.append(lambda _r: httpx2.Response(503, headers={"retry-after": "0"}))
+    responders.append(lambda _r: httpx.Response(503, json={"error": {"message": "unavailable"}}))
+    responders.append(lambda _r: httpx.Response(503, json={"error": {"message": "unavailable"}}))
 
-    with pytest.raises(anthropic.APIStatusError):
+    with pytest.raises(errors.ServerError):
         complete(Task.CLASSIFY, system="s", user="u", prompt_version="v")
     assert len(requests) == 2
 
@@ -202,8 +178,11 @@ def test_prompt_templates_are_versioned_files() -> None:
 
 @pytest.mark.live
 @pytest.mark.skipif(
-    not (os.environ.get("ANTHROPIC_API_KEY") and os.environ.get("RUN_LIVE") == "1"),
-    reason="live smoke: set ANTHROPIC_API_KEY and RUN_LIVE=1",
+    not (
+        (os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get("GEMINI_API_KEY"))
+        and os.environ.get("RUN_LIVE") == "1"
+    ),
+    reason="live smoke: needs GOOGLE_CLOUD_PROJECT + credentials and RUN_LIVE=1",
 )
 def test_live_classify_returns_schema_valid_json() -> None:
     result = complete(

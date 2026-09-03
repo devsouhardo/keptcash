@@ -7,41 +7,28 @@ diagnosis half already ran) and drives the `draft_email` handler.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-import anthropic
-import httpx2
+import httpx
 import pytest
 
-from app.ai import llm
 from app.engine.diagnose import BLOCKER_TYPES
 from app.engine.draft import draft_email, format_usd
 from app.queue import Job
 from app.tenancy import admin_connection, tenant_connection
 from app.worker import HANDLERS
+from tests.fake_llm import Fake, gemini_response, install_fake
 from tests.test_diagnose import Scenario, pytestmark  # noqa: F401
 
-Responder = Callable[[httpx2.Request], httpx2.Response]
+
+def _message(text: str) -> httpx.Response:
+    return gemini_response(text, tokens_in=900, tokens_out=150)
+
+
 TODAY = datetime.now(UTC).date()
-
-
-def _message(text: str) -> httpx2.Response:
-    return httpx2.Response(
-        200,
-        json={
-            "id": "msg_test",
-            "type": "message",
-            "role": "assistant",
-            "model": "claude-test",
-            "content": [{"type": "text", "text": text}],
-            "stop_reason": "end_turn",
-            "stop_sequence": None,
-            "usage": {"input_tokens": 900, "output_tokens": 150},
-        },
-    )
 
 
 def _draft(subject: str, body: str) -> str:
@@ -49,26 +36,9 @@ def _draft(subject: str, body: str) -> str:
 
 
 @pytest.fixture
-def fake(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[list[httpx2.Request], list[Responder]]]:
-    requests: list[httpx2.Request] = []
-    responders: list[Responder] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        requests.append(request)
-        return responders.pop(0)(request)
-
-    monkeypatch.setenv("LLM_MODEL_DRAFT", "claude-sonnet-5")
-    monkeypatch.setattr(
-        llm,
-        "_client",
-        lambda: anthropic.Anthropic(
-            api_key="test-key",
-            max_retries=0,
-            http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(handler)),
-        ),
-    )
-    yield requests, responders
-    assert not responders, "unused fake responses"
+def fake(monkeypatch: pytest.MonkeyPatch) -> Iterator[Fake]:
+    monkeypatch.setenv("LLM_MODEL_DRAFT", "gemini-3.8-flash")
+    yield from install_fake(monkeypatch)
 
 
 @pytest.fixture
@@ -148,8 +118,16 @@ def _runs(case_id: UUID) -> list[tuple[Any, ...]]:
         ).fetchall()
 
 
-def _body(request: httpx2.Request) -> dict[str, Any]:
+def _body(request: httpx.Request) -> dict[str, Any]:
     return json.loads(request.content)
+
+
+def _system(request: httpx.Request) -> str:
+    return "".join(p["text"] for p in _body(request)["systemInstruction"]["parts"])
+
+
+def _user(request: httpx.Request) -> str:
+    return "".join(p["text"] for c in _body(request)["contents"] for p in c["parts"])
 
 
 def test_registered_handler() -> None:
@@ -163,7 +141,7 @@ def test_format_usd_is_the_one_money_formatter() -> None:
 
 @pytest.mark.parametrize("blocker", BLOCKER_TYPES)
 def test_per_blocker_template_section_is_selected(
-    scenario: Scenario, fake: tuple[list[httpx2.Request], list[Responder]], blocker: str
+    scenario: Scenario, fake: Fake, blocker: str
 ) -> None:
     requests, responders = fake
     d = Diagnosed(scenario, blocker=blocker)
@@ -171,7 +149,7 @@ def test_per_blocker_template_section_is_selected(
 
     _run(scenario, d.case_id)
 
-    system = _body(requests[0])["system"]
+    system = _system(requests[0])
     assert f"## {blocker}" in system
     for other in BLOCKER_TYPES:
         if other != blocker:
@@ -180,25 +158,21 @@ def test_per_blocker_template_section_is_selected(
     assert "payment link" in system.lower() and "discount" in system.lower()
 
 
-def test_facts_are_injected_verbatim_into_the_prompt(
-    scenario: Scenario, fake: tuple[list[httpx2.Request], list[Responder]]
-) -> None:
+def test_facts_are_injected_verbatim_into_the_prompt(scenario: Scenario, fake: Fake) -> None:
     requests, responders = fake
     d = Diagnosed(scenario)
     responders.append(lambda _r: _message(_draft("Re", d.good_body())))
 
     _run(scenario, d.case_id)
 
-    user = _body(requests[0])["messages"][0]["content"]
+    user = _user(requests[0])
     for fact in (d.number, "$500.00", d.due, str(d.days_overdue), "Acme Co", "forgetfulness"):
         assert fact in user
-    assert _body(requests[0])["model"] == "claude-sonnet-5"
-    assert _body(requests[0])["output_config"]["format"]["type"] == "json_schema"
+    assert "/models/gemini-3.8-flash:generateContent" in str(requests[0].url)
+    assert _body(requests[0])["generationConfig"]["responseMimeType"] == "application/json"
 
 
-def test_grounded_draft_reaches_awaiting_approval(
-    scenario: Scenario, fake: tuple[list[httpx2.Request], list[Responder]]
-) -> None:
+def test_grounded_draft_reaches_awaiting_approval(scenario: Scenario, fake: Fake) -> None:
     _, responders = fake
     d = Diagnosed(scenario)
     responders.append(lambda _r: _message(_draft(f"Invoice {d.number} overdue", d.good_body())))
@@ -212,13 +186,13 @@ def test_grounded_draft_reaches_awaiting_approval(
     assert d.good_body() in draft_body
     assert sent_body is None
     ((action, model, prompt_version, tokens_in, tokens_out, result),) = _runs(d.case_id)
-    assert (action, model, prompt_version) == ("draft", "claude-sonnet-5", "draft_v1")
+    assert (action, model, prompt_version) == ("draft", "gemini-3.8-flash", "draft_v1")
     assert (tokens_in, tokens_out) == (900, 150)
     assert result["violations"] == []
 
 
 def test_ungrounded_draft_is_retried_with_violations_then_escalated(
-    scenario: Scenario, fake: tuple[list[httpx2.Request], list[Responder]]
+    scenario: Scenario, fake: Fake
 ) -> None:
     requests, responders = fake
     d = Diagnosed(scenario)
@@ -229,7 +203,7 @@ def test_ungrounded_draft_is_retried_with_violations_then_escalated(
     _run(scenario, d.case_id)
 
     assert len(requests) == 2
-    retry_prompt = _body(requests[1])["messages"][0]["content"]
+    retry_prompt = _user(requests[1])
     assert "$650.00" in retry_prompt and "5%" in retry_prompt  # violations fed back
     assert scenario.case_row(d.case_id)[0] == "HUMAN_REVIEW"
     assert _communications(d.case_id) == []
@@ -245,9 +219,7 @@ def test_ungrounded_draft_is_retried_with_violations_then_escalated(
     assert audit_actions[-1] == ("case_transition",)
 
 
-def test_retry_can_recover(
-    scenario: Scenario, fake: tuple[list[httpx2.Request], list[Responder]]
-) -> None:
+def test_retry_can_recover(scenario: Scenario, fake: Fake) -> None:
     requests, responders = fake
     d = Diagnosed(scenario)
     responders.append(lambda _r: _message(_draft("Overdue", d.good_body().replace("30", "31"))))
@@ -261,7 +233,7 @@ def test_retry_can_recover(
 
 
 def test_case_without_a_blocker_or_not_diagnosing_is_left_alone(
-    scenario: Scenario, fake: tuple[list[httpx2.Request], list[Responder]]
+    scenario: Scenario, fake: Fake
 ) -> None:
     requests, _ = fake
     undiagnosed = scenario.case(scenario.invoice(days_overdue=10))

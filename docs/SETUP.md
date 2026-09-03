@@ -48,7 +48,7 @@ GitHub Actions secrets (a Doppler service token can replace them later).
 | Clerk application | clerk.com | Auth (login UI, sessions, TOTP MFA) + **Organizations = tenants**. Create a dev instance; enable Organizations; define org roles `org:staff`, `org:manager`, `org:admin`; enable TOTP 2FA. Keys: publishable + secret; add a webhook endpoint (user/org/membership events, svix secret). Free to 10k MAU; custom org roles + MFA need Pro. In **both** the dev and prod Clerk instances, flip on User & Authentication → Multi-factor → "Require two-step verification" so Clerk itself mandates enrollment; the backend's `require_mfa` grace window (`backend/app/auth.py`) is belt-and-braces on top of that, not a substitute for it. |
 | QuickBooks developer app | developer.intuit.com | OAuth2 client id + secret. Create a **sandbox company** and seed it with test customers/invoices/payments. Production keys require Intuit app review; start it early. |
 | Google Cloud project | console.cloud.google.com | Enable Gmail API. OAuth consent screen + client id/secret with scopes `gmail.readonly`, `gmail.send`, `gmail.modify`. A dedicated test Google account plays the tenant mailbox. These are **restricted scopes**: dev/test works unverified (test users), but production requires Google OAuth verification + an annual CASA security assessment — weeks of lead time, start before the pilot. |
-| LLM provider key | Anthropic (default) | Behind the provider abstraction; one env var swaps provider/model. |
+| LLM provider | Gemini on Vertex AI (GCP project `keptcash`) | Behind `backend/app/ai/llm.py`; `LLM_MODEL_<TASK>` picks the model per task. Enable the Vertex AI API + billing on the project; local auth via `gcloud auth application-default login`, servers via a service-account key in `GOOGLE_SERVICE_ACCOUNT_JSON`. |
 | Embedding provider key | OpenAI (default for pgai) | Used only by the pgai vectorizer; swappable in the vectorizer declaration. |
 | Rerank key (later) | Cohere or Voyage | Not needed for v1 start; the hybrid query ships without it. |
 
@@ -71,7 +71,7 @@ QBO_REDIRECT_URI=http://localhost:8000/integrations/qbo/callback
 ALLOW_PRODUCTION_QBO=0    # production remains blocked unless explicitly set to 1
 GOOGLE_CLIENT_ID=         GOOGLE_CLIENT_SECRET=
 GMAIL_REDIRECT_URI=http://localhost:8000/integrations/gmail/callback
-ANTHROPIC_API_KEY=        LLM_MODEL_DIAGNOSIS=      LLM_MODEL_CLASSIFY=
+GOOGLE_CLOUD_PROJECT=     GOOGLE_CLOUD_LOCATION=    GOOGLE_SERVICE_ACCOUNT_JSON=   LLM_MODEL_DIAGNOSIS= LLM_MODEL_CLASSIFY= LLM_MODEL_DRAFT= LLM_MODEL_EXTRACT=
 OPENAI_API_KEY=           # embeddings via pgai
 APP_ENCRYPTION_KEY=       # OAuth token encryption at rest
 ```
@@ -142,4 +142,4 @@ When all four pass, week 1 of the roadmap starts for real.
 
 ## Where things run
 
-Deployment topology (VPS, Cloudflare, SaaS APIs) is in the planning pack, section 7.1: one Dokploy VPS runs frontend + api + worker + Postgres(pgvector/pgai); Cloudflare provides DNS/TLS/WAF + R2 for attachments and nightly DB backups; QBO/Gmail/Anthropic/OpenAI are called as APIs.
+Deployment topology (VPS, Cloudflare, SaaS APIs) is in the planning pack, section 7.1: one Dokploy VPS runs frontend + api + worker + Postgres(pgvector/pgai); Cloudflare provides DNS/TLS/WAF + R2 for attachments and nightly DB backups; QBO/Gmail/Vertex AI are called as APIs.
