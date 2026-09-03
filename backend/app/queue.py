@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -77,16 +77,21 @@ def enqueue(
     tenant_id: UUID,
     run_at: datetime | None = None,
 ) -> UUID:
-    """Insert a queued job into the caller's tenant-scoped transaction."""
+    """Insert a queued job into the caller's tenant-scoped transaction.
 
-    scheduled_for = run_at or datetime.now(UTC)
+    Without `run_at` the row takes the column default, `now()` — the
+    transaction's start time. A Python `datetime.now()` here would be a few
+    microseconds *later* than that, so `claim_one` (`run_at <= now()`) in the
+    same transaction would never see the job.
+    """
+
     row = conn.execute(
         """
         insert into jobs (tenant_id, kind, payload, run_at)
-        values (%s, %s, %s, %s)
+        values (%s, %s, %s, coalesce(%s, now()))
         returning id
         """,
-        (tenant_id, kind, Jsonb(dict(payload)), scheduled_for),
+        (tenant_id, kind, Jsonb(dict(payload)), run_at),
     ).fetchone()
     assert row is not None
     assert isinstance(row[0], UUID)
