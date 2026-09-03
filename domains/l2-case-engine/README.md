@@ -15,7 +15,7 @@ from [[qbo-sync]]. Produces: one merged PR per issue, evidence in `evidence/`, a
 per run.
 
 ## Current focus
-#49 LLM diagnosis — PR open. Then #51, #21 (branches ready), the queue fix, then UI mocks for #22/#23 (Siam: mocks first).
+#22 cases UI (PR #102) and #21 approval APIs (PR #104) open. Then #23 (mock pick P-A).
 
 ## Constraints this loop must respect
 - Golden rules 3 and 4 are this loop's whole point: the LLM writes prose and labels only, and
@@ -29,11 +29,11 @@ per run.
 - [x] #17 — **PR #96**, merged. Case opener + `GET /cases` / `GET /cases/{id}`.
 - [x] #18 — **PR #97**, merged. LLM provider abstraction. Live smoke NOT run: no key in Doppler.
 - [x] #48 — **PR #98**, merged. Rule-based diagnosis.
-- [x] #49 — LLM-fallback diagnosis + agent_runs. Branch `feat/19b-llm-diagnosis`. Live run pending the key.
+- [x] #49 — **PR #100**, merged. LLM-fallback diagnosis + agent_runs. #19 parent closed. Live run pending the key.
 - [x] #50 — **PR #99**, merged. Grounding checker.
-- [ ] #51 — draft pipeline (#20 parent). Needs the API key for live evidence.
-- [ ] #21 — approval APIs.
-- [ ] #22 — case queue + detail UI.
+- [x] #51 — draft pipeline, **PR #103** open. Live run pending the key.
+- [ ] #21 — approval APIs. Branch `feat/21-approval-api` ready, live-proven; PR after #51.
+- [x] #22 — case queue + detail UI (mock picks Q-A + D-A). Branch `feat/22-cases-ui`.
 - [ ] #23 — approval UI.
 
 ## Evidence & analysis
@@ -41,6 +41,7 @@ per run.
 `evidence/issue-17-cases-api.txt` — authed `GET /cases` + detail returning the case the real worker opened.
 `evidence/issue-49-llm-diagnosis.txt` — fake-transport transcript + the exact prompt with the hostile reply neutralised inside the delimiters.
 `evidence/issue-51-draft-pipeline.txt` — fake-transport transcript + the per-blocker system prompt selection.
+`evidence/issue-22-cases-queue.png`, `evidence/issue-22-case-detail.png` — the two screens on the dev stack.
 `evidence/issue-48-rule-diagnosis.txt` — the real worker diagnosed the dev case `missing_po` with a validated evidence ref.
 
 ## Metrics
@@ -84,3 +85,8 @@ hostile reply sat inside the delimiters with its own closing tag neutralised. No
 {subject, body}; `grounding.check` → violations fed back once → still failing → `draft_rejected` audit +
 ESCALATE; pass → outbound `communications.draft_body` ("Subject: …\n\n<body>") + DRAFT_READY. `agent_runs`
 per run. 13 fake-transport tests. #20 parent closes with this.
+2026-09-03 | #22 — Siam picked Q-A (tabs with counts + flat table) and D-A (field grid + blocker + evidence
++ draft + thread placeholder) from `ss.iosrank.lol/keptcash-m2-ui`. `/cases` and `/cases/[id]` reuse the
+invoices CSS/format helpers; evidence refs link invoice → `/invoices/{id}`, customer → the case's invoice
+(no customer screen yet), other entities render as text. e2e: layered queue/count/state checks + click an
+evidence link and land on the invoice. Gate: 174 backend, 16 e2e green.

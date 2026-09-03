@@ -162,3 +162,10 @@ template, runs the hard-fail grounding checker, retries once with the violations
 and on a pass stores the draft and moves the case to AWAITING_APPROVAL. Every run is an `agent_runs`
 row. Live evidence waits on the API key.
 Refs: domains/l2-case-engine/README.md (updated), evidence/issue-51-draft-pipeline.txt.
+## 2026-09-03 · #22 shipped — case queue + case detail screens · #frontend #engine
+What: `/cases` (state tabs with counts, oldest-largest table, next-action column) and `/cases/[id]`
+(fields, diagnosed blocker with plain-text confidence, evidence refs as links a human can click to verify,
+draft/sent email, thread placeholder). Built from the mock variants Siam picked (Q-A, D-A). e2e clicks an
+evidence link and asserts it lands on the invoice. Also: #101 landed the queue `run_at` fix, so the local
+backend suite is fully green (174) for the first time on Linux; #19 parent closed.
+Refs: domains/l2-case-engine/README.md (updated), evidence/issue-22-*.png.
