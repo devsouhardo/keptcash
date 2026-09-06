@@ -310,3 +310,15 @@ Refs: domains/l3-conversation-engine/README.md (updated), PR #120 (merged), PR #
 ## 2026-09-06 · l4-payments-rag-evals loop created + first run (#58/#59 shipped) · #ops #ai
 What: M4 loop stood up; the prior session's verified #58 (exact auto-match) and #59 (manual match API) rebased, CI-proven and merged as PRs #119/#122, #31 closed; wave 1 of six independent M4 issues dispatched to parallel worktree workers.
 Refs: domains/l4-payments-rag-evals/README.md (new), PR #119 (merged), PR #122 (merged).
+
+## 2026-09-06 · Communications + disputes screens merged, M3 epic #40 fully closed (#30) · #ai
+What: `/communications?case_id=` (thread: edited-outbound indicator, inbound classification +
+confidence with low-confidence marking, bounce badges, attachments) and `/disputes` (open queue,
+prepared side-by-side context, manager-only resolve form, staff read-only) built and independently
+verified against the running app by a fresh verifier sub-agent — manager resolve moves the case to
+CONTACTED (or HUMAN_REVIEW on escalate) and records the resolution; staff sees the same context
+read-only and a direct resolve attempt 403s. Added the two read endpoints
+(`GET /communications?case_id=`, `GET /disputes`/`GET /disputes/{id}`) the frontend's own contract
+needed but #29 hadn't built. All 5 CI checks green; squash-merged on explicit user go-ahead.
+**With #30 merged, epic #40 (M3: send → reply → classify → follow up) is fully closed.**
+Refs: domains/l3-conversation-engine/README.md (updated), PR #135 (merged).

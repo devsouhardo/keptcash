@@ -64,9 +64,9 @@ overlap, the trivial `backend/app/worker.py` registration lines, auto-merged cle
 (different insertion points in the file), unlike the #54/#55 and #56/#57 conflicts — still verified
 by rebasing #28 onto post-#29-merge `main` and rerunning the full suite (292 passed) before merging
 regardless, since a clean git merge doesn't by itself prove the combined code still works.
-**#30 (frontend: communications + disputes screens) is built and independently verified against
-the running app — PR #135 open, unmerged, holding for explicit approval.** Once merged, every
-issue in this loop's charter (#24–#30, epic #40) is closed.
+**#30 (frontend: communications + disputes screens) merged — PR #135 (squash `0e75bf8`), on
+explicit user go-ahead.** All 5 CI checks green before merging. Issue closed with a summary
+comment. **Every issue in this loop's charter (#24–#30, epic #40) is now merged and closed.**
 
 ## Constraints this loop must respect
 - Golden rule 6 is this loop's whole point: inbound email/attachments are untrusted data, quoted
@@ -105,8 +105,7 @@ issue in this loop's charter (#24–#30, epic #40) is closed.
 - [x] #28 — **PR #121 merged** (`7e536a2`). Cadence scheduler; coordinator found+fixed a real
   stale-anchor bug before merging (see Timeline).
 - [x] #29 — **PR #120 merged** (`7327de2`). Disputes flag/resolve.
-- [ ] #30 — frontend: communications + disputes screens. **PR #135 open, unmerged**
-  (holding per standing instruction — do not merge without explicit approval).
+- [x] #30 — **PR #135 merged** (`0e75bf8`). Communications thread + disputes queue/resolve screens.
 
 ## Evidence & analysis
 `evidence/` — none yet (live e2e stays blocked; see Current focus).
@@ -309,5 +308,7 @@ flaky under its default parallel workers — `cases.spec.ts`/`analytics.spec.ts`
 race on shared dev-tenant aggregate counts that `payments.spec.ts`'s own already-existing,
 cleanup-free seeding disturbs, plus the already-documented `next dev` cold-restart flake; a
 `--workers=1` full run and every failing spec run individually are all green. Not this issue's
-files to fix. **PR #135 open, unmerged** (holding per standing instruction — do not merge without
-explicit approval).
+files to fix. **Merged on explicit user go-ahead**: all 5 CI checks (backend, e2e, e2e-typecheck,
+evals, frontend) green before merging; squash-merged `0e75bf8`. Issue #30 closed manually with a
+summary comment (PR body carried no `Closes #N` keyword). Branch deleted. **Every issue in this
+loop's charter — #24 through #30, epic #40 — is now merged and closed.**
