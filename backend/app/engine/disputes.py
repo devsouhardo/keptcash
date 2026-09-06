@@ -143,7 +143,7 @@ def _prior_communications(
     ]
 
 
-def _prepared_context(
+def prepared_context(
     conn: psycopg.Connection[Any],
     tenant_id: UUID,
     case_id: UUID,
@@ -196,7 +196,7 @@ def create_dispute(
 
     if not reason_claimed.strip():
         raise ValueError("reason_claimed must not be blank")
-    context = _prepared_context(
+    context = prepared_context(
         conn, tenant_id, case_id, reason_claimed, communication_id
     )
     row = conn.execute(

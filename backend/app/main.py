@@ -11,6 +11,8 @@ from .metrics import DSO_PERIOD_DAYS, InvoiceRow, dashboard_metrics
 from .routes.agent_runs import router as agent_runs_router
 from .routes.analytics import router as analytics_router
 from .routes.cases import router as cases_router
+from .routes.communications import router as communications_router
+from .routes.disputes import router as disputes_router
 from .routes.invoices import router as invoices_router
 from .routes.payments import router as payments_router
 from .tenancy import tenant_connection
@@ -23,6 +25,8 @@ app.include_router(gmail_router)
 app.include_router(webhook_router)
 app.include_router(invoices_router)
 app.include_router(cases_router)
+app.include_router(communications_router)
+app.include_router(disputes_router)
 app.include_router(payments_router)
 app.include_router(analytics_router)
 app.include_router(agent_runs_router)

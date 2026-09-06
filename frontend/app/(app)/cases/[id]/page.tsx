@@ -155,7 +155,11 @@ export default async function CaseDetailPage({
 
           <section className={styles.box} style={{ marginTop: 18 }} aria-label="Thread">
             <h2>Thread</h2>
-            <p className={styles.meaning}>Communications appear here once the inbound thread lands (#30).</p>
+            <p className={styles.meaning}>
+              <Link href={`/communications?case_id=${id}`} data-testid="thread-link">
+                View communications
+              </Link>
+            </p>
           </section>
         </>
       )}
