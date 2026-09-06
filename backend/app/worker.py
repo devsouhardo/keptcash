@@ -19,6 +19,7 @@ from .connectors.qbo_sync import qbo_sync
 from .engine.diagnose import diagnose_case, diagnose_case_llm
 from .engine.draft import draft_email
 from .engine.opener import open_cases
+from .engine.promises import record_promise
 from .engine.route_reply import route_reply
 from .queue import Job, claim_one, enqueue, mark_done, retry_or_fail
 from .tenancy import admin_connection, tenant_connection
@@ -37,6 +38,7 @@ HANDLERS: dict[str, Handler] = {
     "gmail_poll": gmail_poll,
     "classify_reply": classify_reply,
     "route_reply": route_reply,
+    "record_promise": record_promise,
 }
 RECURRING: dict[str, timedelta] = {
     "qbo_sync": timedelta(minutes=5),
