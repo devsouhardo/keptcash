@@ -66,7 +66,11 @@ by rebasing #28 onto post-#29-merge `main` and rerunning the full suite (292 pas
 regardless, since a clean git merge doesn't by itself prove the combined code still works.
 **#30 (frontend: communications + disputes screens) merged — PR #135 (squash `0e75bf8`), on
 explicit user go-ahead.** All 5 CI checks green before merging. Issue closed with a summary
-comment. **Every issue in this loop's charter (#24–#30, epic #40) is now merged and closed.**
+comment. **Every issue in this loop's charter (#24–#30) is merged, and the tracking epic #40 is
+closed** with a comment flagging the one honest gap against its own Done bar: the full email loop
+has not been exercised against a real live QBO sandbox + Gmail test mailbox, since this machine
+has no live sandbox OAuth tokens for either (see Constraints). This loop's charter is otherwise
+complete; next work is a new domain/charter, not more issues here.
 
 ## Constraints this loop must respect
 - Golden rule 6 is this loop's whole point: inbound email/attachments are untrusted data, quoted
@@ -310,5 +314,9 @@ cleanup-free seeding disturbs, plus the already-documented `next dev` cold-resta
 `--workers=1` full run and every failing spec run individually are all green. Not this issue's
 files to fix. **Merged on explicit user go-ahead**: all 5 CI checks (backend, e2e, e2e-typecheck,
 evals, frontend) green before merging; squash-merged `0e75bf8`. Issue #30 closed manually with a
-summary comment (PR body carried no `Closes #N` keyword). Branch deleted. **Every issue in this
-loop's charter — #24 through #30, epic #40 — is now merged and closed.**
+summary comment (PR body carried no `Closes #N` keyword). Branch deleted. Tracking epic #40
+closed too, on explicit request, with a comment summarizing all seven merged sub-issues and
+naming its one honestly-unmet Done criterion: the full email loop has not run against a real
+live QBO sandbox + Gmail test mailbox on this machine (no sandbox OAuth tokens here — the same
+gap this loop has carried throughout, see Constraints). **Every issue in this loop's charter —
+#24 through #30 plus the epic #40 that tracked them — is now merged and closed.**
