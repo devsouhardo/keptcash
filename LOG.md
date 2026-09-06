@@ -306,3 +306,7 @@ though the shared `worker.py` edit happened to auto-merge without a textual conf
 Issues #28 and #29 closed manually (neither PR used a `Closes #N` keyword). Worktrees and branches
 cleaned up.
 Refs: domains/l3-conversation-engine/README.md (updated), PR #120 (merged), PR #121 (merged).
+
+## 2026-09-06 · l4-payments-rag-evals loop created + first run (#58/#59 shipped) · #ops #ai
+What: M4 loop stood up; the prior session's verified #58 (exact auto-match) and #59 (manual match API) rebased, CI-proven and merged as PRs #119/#122, #31 closed; wave 1 of six independent M4 issues dispatched to parallel worktree workers.
+Refs: domains/l4-payments-rag-evals/README.md (new), PR #119 (merged), PR #122 (merged).
