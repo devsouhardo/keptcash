@@ -16,6 +16,7 @@ from .connectors.gmail_bounce import scan_bounces
 from .connectors.gmail_replies import gmail_poll
 from .connectors.gmail_send import send_email
 from .connectors.qbo_sync import qbo_sync
+from .engine.cadence import run_cadence
 from .engine.diagnose import diagnose_case, diagnose_case_llm
 from .engine.disputes import flag_dispute
 from .engine.draft import draft_email
@@ -34,6 +35,7 @@ HANDLERS: dict[str, Handler] = {
     "diagnose_case": diagnose_case,
     "diagnose_case_llm": diagnose_case_llm,
     "draft_email": draft_email,
+    "run_cadence": run_cadence,
     "send_email": send_email,
     "scan_bounces": scan_bounces,
     "gmail_poll": gmail_poll,
@@ -49,6 +51,7 @@ RECURRING: dict[str, timedelta] = {
     "scan_bounces": timedelta(minutes=10),
     "gmail_poll": timedelta(minutes=2),
     "watch_promises": timedelta(days=1),
+    "run_cadence": timedelta(hours=1),
 }
 POLL_INTERVAL = timedelta(seconds=5)
 
