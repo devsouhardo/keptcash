@@ -23,9 +23,10 @@ an existence check before insert, so a duplicate scan can never duplicate a
 row (mirrors `gmail_bounce.py`'s `bounced_at is not None` re-scan guard; no
 migration needed).
 
-Attachment text extraction is #33's job; here an attachment becomes a
-`documents` row (source `email_attachment`) with its filename and a
-placeholder content note.
+Attachments: the bytes are fetched and handed to `documents.ingest_attachment`
+(#61), which gates, extracts and stores them. When Gmail returns no bytes the
+`documents` row keeps the placeholder content so `app.backfill_documents` can
+convert it later.
 """
 
 from __future__ import annotations
@@ -42,12 +43,14 @@ import httpx
 import psycopg
 
 from ..audit import audit
+from ..documents import ingest_attachment
 from ..queue import Job, enqueue
 from .gmail import GmailRequestError, gmail_access_token
 
 logger = logging.getLogger(__name__)
 
 GMAIL_THREADS_URL = "https://gmail.googleapis.com/gmail/v1/users/me/threads"
+GMAIL_MESSAGES_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
 
 # Tests replace this with httpx.MockTransport; production uses one explicit,
 # auditable HTTP path (mirrors gmail.py / gmail_send.py / gmail_bounce.py).
@@ -122,16 +125,33 @@ def _message_text(payload: Mapping[str, Any]) -> str:
     return _html_to_text(html_fallback) if html_fallback else ""
 
 
-def _attachments(payload: Mapping[str, Any]) -> list[str]:
-    """Filenames of real attachments: a part with a filename Gmail stored by id."""
+def _attachments(payload: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """(filename, attachment id) of real attachments: parts Gmail stored by id."""
 
-    names = []
+    found = []
     for part in _walk_parts(payload):
         filename = part.get("filename")
-        body = part.get("body") or {}
-        if isinstance(filename, str) and filename and body.get("attachmentId"):
-            names.append(filename)
-    return names
+        attachment_id = (part.get("body") or {}).get("attachmentId")
+        if isinstance(filename, str) and filename and isinstance(attachment_id, str):
+            found.append((filename, attachment_id))
+    return found
+
+
+def fetch_attachment(client: httpx.Client, message_id: str, attachment_id: str) -> bytes | None:
+    """Attachment bytes, or None when Gmail does not hand them over."""
+
+    try:
+        response = client.get(f"{GMAIL_MESSAGES_URL}/{message_id}/attachments/{attachment_id}")
+        payload = response.json() if response.status_code == 200 else {}
+    except (httpx.HTTPError, ValueError):
+        return None
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, str) or not data:
+        return None
+    try:
+        return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
+    except (binascii.Error, ValueError):
+        return None
 
 
 def _owned_threads(conn: psycopg.Connection[Any], tenant_id: UUID) -> list[tuple[str, UUID]]:
@@ -190,7 +210,11 @@ def _get_thread(client: httpx.Client, thread_id: str) -> dict[str, Any]:
 
 
 def _store_inbound(
-    conn: psycopg.Connection[Any], tenant_id: UUID, case_id: UUID, message: Mapping[str, Any]
+    conn: psycopg.Connection[Any],
+    client: httpx.Client,
+    tenant_id: UUID,
+    case_id: UUID,
+    message: Mapping[str, Any],
 ) -> None:
     message_id = message["id"]
     raw_payload = message.get("payload")
@@ -208,10 +232,14 @@ def _store_inbound(
     assert row is not None
     comm_id = row[0]
 
-    filenames = _attachments(payload)
-    if filenames:
+    attachments = _attachments(payload)
+    if attachments:
         customer_id = _customer_for_case(conn, tenant_id, case_id)
-        for filename in filenames:
+        for filename, attachment_id in attachments:
+            blob = fetch_attachment(client, message_id, attachment_id)
+            if blob is not None:
+                ingest_attachment(conn, tenant_id, customer_id, case_id, filename, blob)
+                continue
             conn.execute(
                 """
                 insert into documents (tenant_id, customer_id, case_id, source, filename, content)
@@ -230,7 +258,7 @@ def _store_inbound(
         after={
             "gmail_message_id": message_id,
             "case_id": str(case_id),
-            "attachments": filenames,
+            "attachments": [filename for filename, _ in attachments],
         },
     )
 
@@ -276,4 +304,4 @@ def gmail_poll(conn: psycopg.Connection[Any], job: Job) -> None:
                     continue
                 if _already_stored(conn, tenant_id, message_id):
                     continue
-                _store_inbound(conn, tenant_id, case_id, message)
+                _store_inbound(conn, client, tenant_id, case_id, message)
