@@ -36,8 +36,23 @@ real TDD-provenance gaps rather than assuming inherited/prior state was fine (#5
 observed red/green cycle; #55: asked the coordinator to confirm four schema-level interpretations —
 all four checked out against the real `docs/schema.sql`/`state.py`/`worker.py` before being
 approved). Both PRs independently re-verified by the coordinator before merging. Worktrees and
-branches (local + remote) cleaned up after each merge. Next: #27 (record_promise / promise
-watcher, split #56/#57), now unblocked.
+branches (local + remote) cleaned up after each merge.
+**#27, split into #56/#57, both PRs open and unmerged, awaiting explicit merge approval.** #56
+(record_promise): **PR #117**, base `main`. #57 (promise watcher): **PR #118**, base
+`feat/27a-record-promise` (deliberately stacked, not off `main` — #57 extends the exact same
+`backend/app/engine/promises.py` file #56 creates, so it needs #56's commit as an ancestor; will
+retarget/rebase onto `main` once #56 merges, expected to be a clean linear-extension rebase, same
+shape as the #54/#55 dance). Both dispatched via `/orchestration` to **Claude Sonnet high-effort**
+workers (`--agent claude --model sonnet --effort high`, per explicit user instruction — a change
+from #52-#55's Codex workers) in fresh top-level worktrees; #57's worktree used `worker-start
+--base-branch feat/27a-record-promise` to get the stacking right at creation time. Both workers
+produced clean single-commit PRs with real observed TDD red, genuine manual-verification
+transcripts against the real dev-local Postgres (not just unit tests), and honest scope
+self-checks (#56 correctly diagnosed two unrelated pre-existing e2e flakes rather than hiding them;
+#57 correctly skipped e2e for a no-UI/API backend-only change rather than faking a run, noting the
+port conflict with a concurrent workspace). Both independently re-verified by the coordinator
+(file scope, no AI attribution, all CI checks green on GitHub's runners) before releasing their
+workers.
 
 ## Constraints this loop must respect
 - Golden rule 6 is this loop's whole point: inbound email/attachments are untrusted data, quoted
@@ -69,7 +84,14 @@ watcher, split #56/#57), now unblocked.
   - [x] #54 — **PR #115 merged** (`0b35b09`). Reply classifier.
   - [x] #55 — **PR #116 merged** (`cba9076`, rebased onto #115 to resolve the shared
     `worker.py` registration conflict). Label routing.
-- [ ] #27 (tracking parent, split: #56 record_promise, #57 promise watcher). Unblocked, next up.
+- [ ] #27 (tracking parent, split: #56 record_promise, #57 promise watcher).
+  - [ ] #56 — **PR #117 open, unmerged**, base `main`. Verified: 3 authorized files only, single
+    clean commit, no AI attribution, all 4 CI checks green, real observed TDD red, genuine
+    manual-verification transcript against real dev-local Postgres.
+  - [ ] #57 — **PR #118 open, unmerged**, base `feat/27a-record-promise` (deliberately stacked).
+    Verified: 3 authorized files only, single clean commit, no AI attribution, all 4 CI checks
+    green, real observed TDD red, genuine manual-verification transcript. Needs a rebase onto
+    `main` once #56 merges.
 - [ ] #28 — collection cadence scheduler.
 - [ ] #29 — disputes: flag, queue, resolve.
 - [ ] #30 — frontend: communications + disputes screens.
@@ -166,3 +188,42 @@ Both #54 and #55 auto-closed via their PR bodies' `Closes #N`; #26 closed manual
 comment since GitHub doesn't auto-close a tracking parent from sub-issue closure. **#26 (reply
 classification + routing) is fully done and merged to `main`.** Next up: #27 (record_promise +
 promise watcher, split #56/#57), now unblocked.
+2026-09-06 | #56 — `record_promise`: validates the LLM-extracted `{promised_date?,
+promised_amount_cents?}` job payload as untrusted input (golden rule 3) against
+`invoices.balance_cents` and `tenants.settings.max_promise_days` (default 60); valid promise
+supersedes any prior open one, stores a new `open` row, `transition(case, Event.REPLY_PROMISE)` ->
+PROMISE_TO_PAY; invalid escalates to HUMAN_REVIEW with one of 5 distinct audited reasons
+(unparseable/past/too-far-out date, non-positive amount, amount over balance). Dispatched via
+`/orchestration` to a **Claude Sonnet high-effort** worker (first non-Codex worker this loop has
+used, per explicit user instruction) in a fresh top-level worktree (`feat-27a-record-promise`). 11
+new tests (277 backend total), ruff clean, real observed TDD red (`ImportError` before the module
+existed). Went well beyond unit tests: manually seeded a tenant/invoice/case in the real
+dev-local Postgres and drove every scenario (valid, all 5 invalid reasons, supersede, the full
+`route_reply` -> queue -> worker dispatch path) through the real handler, reading actual rows back
+from the database each time (`evidence/record_promise_manual_verification.txt`, quoted in the PR
+body). Also caught two unrelated pre-existing e2e flakes and proved them pre-existing (reproduced
+identically on unmodified `main`) rather than either hiding them or wrongly blaming its own change.
+**PR #117 open, unmerged** (holding per standing instruction). Coordinator independently
+re-verified (file scope, no AI attribution, all 4 GitHub CI checks green) before releasing the
+worker.
+2026-09-06 | #57 — `watch_promises` + `mark_promise_kept`, added to the same `promises.py` file
+#56 created: a daily recurring job breaks open promises past their date on invoices still owed,
+increments `collection_cases.break_count`, and runs `PROMISE_TO_PAY` -> `BROKEN` -> either `RETRY`
+-> `DIAGNOSING` (+ enqueues `diagnose_case`) or, once `tenants.settings.max_promise_breaks`
+(default 2) is hit, `ESCALATE` -> `HUMAN_REVIEW`; idempotent by construction (only `status='open'`
+rows are ever touched, so a rerun can't double-break or double-count). `mark_promise_kept(conn,
+case_id)` exposed as a plain function for #31 (not yet built) to call later. Deliberately branched
+off `feat/27a-record-promise` rather than `main` — via `worker-start --base-branch
+feat/27a-record-promise` — since this issue extends #56's exact file rather than diverging from
+it; confirmed the new worktree's history carried #56's commit as an ancestor before dispatching.
+Dispatched via `/orchestration` to a **Claude Sonnet high-effort** worker in a fresh top-level
+worktree. 5 new tests (282 backend total), ruff clean, real observed TDD red. Manually verified
+the full open->broken->retry->escalate ladder and an idempotent rerun against the real dev-local
+Postgres, reading `break_count`/case state/promise rows/`audit_log` back for real
+(`evidence/promise_watch_manual_verify.txt`). Honestly skipped `e2e` (no API/UI surface for a
+backend-only change, plus ports 3000/8000 were held by a concurrent workspace) rather than faking
+a run — flagged clearly in the PR body. **PR #118 open, unmerged, based on `feat/27a-record-promise`**
+(will need a rebase onto `main` once #56 merges — expected clean, same shape as the #54/#55 dance).
+Coordinator independently re-verified (base branch, file scope, no AI attribution, all 4 GitHub CI
+checks green) before releasing the worker. **#27's two sub-issues are both done and awaiting
+explicit merge approval** — neither #117 nor #118 has been merged.
