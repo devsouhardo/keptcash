@@ -42,12 +42,18 @@ land: #64 (needs #32), #62 (needs #60 + #61), #67 (needs #66), #36 (needs #32), 
 - [x] #31 (tracking parent, closed) — split below, both merged.
   - [x] #58 — **PR #119 merged** (`6e5f118`). Exact auto-match + case close.
   - [x] #59 — **PR #122 merged** (`bec61ab`). Unmatched queue API + manual match.
-- [ ] #32 — $ recovered attribution + `GET /analytics`. Wave 1, in flight.
-- [ ] #33 (tracking parent) — split: #60 pgai infra (wave 1), #61 extraction (wave 1),
-  #62 hybrid retrieval (wave 2).
-- [ ] #34 (tracking parent) — split: #63 payments UI (wave 1), #64 analytics UI (wave 2),
-  #65 audit + agent activity (wave 1).
-- [ ] #35 (tracking parent) — split: #66 eval runner (wave 1), #67 injection suite + CI (wave 2).
+- [x] #32 — **PR #123 merged** (`0c57399`). $ recovered attribution + `GET /analytics`.
+- [ ] #33 (tracking parent) — split below.
+  - [x] #60 — **PR #128 merged** (`bef7680`). pgai vectorizer, vendored SQL install, no image swap.
+  - [x] #61 — **PR #125 merged** (`7782ef3`). Text extraction + contract/PO rows + backfill.
+  - [ ] #62 — hybrid retrieval. Next after #64.
+- [ ] #34 (tracking parent) — split below.
+  - [x] #63 — **PR #124 merged** (`bc314b5`). Payments screen.
+  - [ ] #64 — analytics screen. In flight (sequential from here on, per user).
+  - [x] #65 — **PR #127 merged** (`7333e13`). Audit screen + agent activity tab (+ `GET /agent-runs`).
+- [ ] #35 (tracking parent) — split below.
+  - [x] #66 — **PR #126 merged** (`568f225`). Eval runner + golden sets; live money gate RED at 90% (27/30), baseline committed as produced.
+  - [ ] #67 — injection suite + CI job.
 - [ ] #36 — reconstruction test from `audit_log` + `agent_runs`. Wave 2.
 - [ ] #37 — §17 acceptance e2e against real QBO sandbox + Gmail. Last.
 - [ ] #41 epic — closes when every line above is checked.
@@ -66,3 +72,14 @@ first run were the freshly started shared worker firing `run_cadence` against te
 branch — passed twice after), CI green, **PR #119 merged**. Rebased `feat/31b-manual-match`
 on top, 305 green, opened + merged **PR #122**. Closed #31. Dispatched wave 1 (#32, #60, #61,
 #63, #65, #66) in parallel with per-worker test DBs and ports.
+2026-09-06 | wave 1 landed — #32 (PR #123), #63 (PR #124), #61 (PR #125), #66 (PR #126), #65
+(PR #127), #60 (PR #128) all merged, CI green on each. Three workers died mid-task on the
+account's session rate limit and were resumed in place after the reset with no lost work. #125's
+first e2e run failed only in setup-uv's post-job cache prune (all 15 specs passed); rerun green.
+#127 never triggered CI on open or close/reopen; a rebase + force-push did. Findings: Doppler
+`dev` has an EMPTY `OPENAI_API_KEY` (stg/prd hold one) so the live vectorizer proof loud-skips
+until a human sets it; `tests/test_dev_db_isolation.py` errors at collection whenever
+`TEST_DATABASE_URL` is set explicitly (pre-existing, workers ran with `--ignore`); the eval
+runner's live money gate is red (schedule-vs-approval and refusal-vs-dispute confusions) and is
+reported, not patched. Shared dev DB migrated through 0012 and the vectorizer container started.
+User switched the loop to strictly one issue at a time: #64 → #62 → #67 → #36 → #37.
