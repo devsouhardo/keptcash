@@ -259,7 +259,7 @@ fresh CI, then merged. **PR #115 and PR #116 both merged to `main` on explicit u
 issues #54, #55, and parent #26 all closed. Worktrees and branches cleaned up.
 Refs: domains/l3-conversation-engine/README.md (updated), PR #115 (merged), PR #116 (merged).
 
-## 2026-09-06 · Promise recording + watcher (#27, split #56/#57), both PRs open unmerged · #ai
+## 2026-09-06 · Promise recording + watcher (#27, split #56/#57) merged · #ai
 What: #56 (`record_promise` — validates the LLM-extracted promise payload as untrusted input
 against invoice balance and `max_promise_days`, valid promises supersede + move the case to
 PROMISE_TO_PAY, invalid ones escalate with one of 5 distinct audited reasons) and #57
@@ -274,8 +274,11 @@ open->broken->retry->escalate ladder and idempotent reruns) by reading real stat
 database, not just asserting in-test. Both also self-reported real scope caveats honestly rather
 than hiding them (#56: two unrelated pre-existing e2e flakes, proven pre-existing; #57: e2e
 skipped for a no-UI/API change with a port conflict, clearly flagged). Both PRs independently
-re-verified by the coordinator (file scope, no AI attribution, all CI checks green) before
-releasing their workers. **PR #117 (#56, base `main`) and PR #118 (#57, base
-`feat/27a-record-promise`) are both open and unmerged**, held for explicit human approval; #118
-will need a rebase onto `main` once #117 merges.
-Refs: domains/l3-conversation-engine/README.md (updated), PR #117, PR #118.
+re-verified by the coordinator (file scope, no AI attribution, all CI checks green) before merging.
+#117 merged first; #118 (originally based on #56's branch) needed a real rebase onto `main` plus a
+base retarget, and since retargeting alone doesn't trigger this repo's CI, the coordinator
+closed+reopened the PR to force a fresh green run before merging. Neither PR body used a `Closes
+#N` keyword, so #56/#57/#27 didn't auto-close — closed manually with summaries.
+**PR #117 (`a7de6b0`) and PR #118 (`615b32b`) both merged to `main` on explicit user go-ahead.**
+Worktrees and branches cleaned up.
+Refs: domains/l3-conversation-engine/README.md (updated), PR #117 (merged), PR #118 (merged).

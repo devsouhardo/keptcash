@@ -37,12 +37,12 @@ observed red/green cycle; #55: asked the coordinator to confirm four schema-leve
 all four checked out against the real `docs/schema.sql`/`state.py`/`worker.py` before being
 approved). Both PRs independently re-verified by the coordinator before merging. Worktrees and
 branches (local + remote) cleaned up after each merge.
-**#27, split into #56/#57, both PRs open and unmerged, awaiting explicit merge approval.** #56
-(record_promise): **PR #117**, base `main`. #57 (promise watcher): **PR #118**, base
-`feat/27a-record-promise` (deliberately stacked, not off `main` — #57 extends the exact same
-`backend/app/engine/promises.py` file #56 creates, so it needs #56's commit as an ancestor; will
-retarget/rebase onto `main` once #56 merges, expected to be a clean linear-extension rebase, same
-shape as the #54/#55 dance). Both dispatched via `/orchestration` to **Claude Sonnet high-effort**
+**#27 (split into #56/#57) is closed — both merged.** #56 (record_promise): **PR #117 merged**
+(`a7de6b0`). #57 (promise watcher): **PR #118 merged** (`615b32b`, after rebasing onto `main` and
+retargeting its base from `feat/27a-record-promise` once #56 merged — a base-only retarget doesn't
+trigger GitHub's default `pull_request` CI triggers, so the coordinator closed+reopened #118 to
+force a fresh CI run against the new base before merging). Both dispatched via `/orchestration` to
+**Claude Sonnet high-effort**
 workers (`--agent claude --model sonnet --effort high`, per explicit user instruction — a change
 from #52-#55's Codex workers) in fresh top-level worktrees; #57's worktree used `worker-start
 --base-branch feat/27a-record-promise` to get the stacking right at creation time. Both workers
@@ -51,8 +51,9 @@ transcripts against the real dev-local Postgres (not just unit tests), and hones
 self-checks (#56 correctly diagnosed two unrelated pre-existing e2e flakes rather than hiding them;
 #57 correctly skipped e2e for a no-UI/API backend-only change rather than faking a run, noting the
 port conflict with a concurrent workspace). Both independently re-verified by the coordinator
-(file scope, no AI attribution, all CI checks green on GitHub's runners) before releasing their
-workers.
+(file scope, no AI attribution, all CI checks green on GitHub's runners) before merging. Worktrees
+and branches (local + remote) cleaned up after each merge. Next: #28 (collection cadence
+scheduler), now unblocked.
 
 ## Constraints this loop must respect
 - Golden rule 6 is this loop's whole point: inbound email/attachments are untrusted data, quoted
@@ -84,15 +85,11 @@ workers.
   - [x] #54 — **PR #115 merged** (`0b35b09`). Reply classifier.
   - [x] #55 — **PR #116 merged** (`cba9076`, rebased onto #115 to resolve the shared
     `worker.py` registration conflict). Label routing.
-- [ ] #27 (tracking parent, split: #56 record_promise, #57 promise watcher).
-  - [ ] #56 — **PR #117 open, unmerged**, base `main`. Verified: 3 authorized files only, single
-    clean commit, no AI attribution, all 4 CI checks green, real observed TDD red, genuine
-    manual-verification transcript against real dev-local Postgres.
-  - [ ] #57 — **PR #118 open, unmerged**, base `feat/27a-record-promise` (deliberately stacked).
-    Verified: 3 authorized files only, single clean commit, no AI attribution, all 4 CI checks
-    green, real observed TDD red, genuine manual-verification transcript. Needs a rebase onto
-    `main` once #56 merges.
-- [ ] #28 — collection cadence scheduler.
+- [x] #27 (tracking parent, closed) — split below, both merged.
+  - [x] #56 — **PR #117 merged** (`a7de6b0`). record_promise.
+  - [x] #57 — **PR #118 merged** (`615b32b`, rebased + retargeted from
+    `feat/27a-record-promise` to `main` after #56 merged). Promise watcher + break-count ladder.
+- [ ] #28 — collection cadence scheduler. Unblocked, next up.
 - [ ] #29 — disputes: flag, queue, resolve.
 - [ ] #30 — frontend: communications + disputes screens.
 
@@ -203,9 +200,8 @@ dev-local Postgres and drove every scenario (valid, all 5 invalid reasons, super
 from the database each time (`evidence/record_promise_manual_verification.txt`, quoted in the PR
 body). Also caught two unrelated pre-existing e2e flakes and proved them pre-existing (reproduced
 identically on unmodified `main`) rather than either hiding them or wrongly blaming its own change.
-**PR #117 open, unmerged** (holding per standing instruction). Coordinator independently
-re-verified (file scope, no AI attribution, all 4 GitHub CI checks green) before releasing the
-worker.
+**PR #117 merged (`a7de6b0`)** on explicit user go-ahead. Coordinator independently
+re-verified (file scope, no AI attribution, all 4 GitHub CI checks green) before merging.
 2026-09-06 | #57 — `watch_promises` + `mark_promise_kept`, added to the same `promises.py` file
 #56 created: a daily recurring job breaks open promises past their date on invoices still owed,
 increments `collection_cases.break_count`, and runs `PROMISE_TO_PAY` -> `BROKEN` -> either `RETRY`
@@ -222,8 +218,18 @@ the full open->broken->retry->escalate ladder and an idempotent rerun against th
 Postgres, reading `break_count`/case state/promise rows/`audit_log` back for real
 (`evidence/promise_watch_manual_verify.txt`). Honestly skipped `e2e` (no API/UI surface for a
 backend-only change, plus ports 3000/8000 were held by a concurrent workspace) rather than faking
-a run — flagged clearly in the PR body. **PR #118 open, unmerged, based on `feat/27a-record-promise`**
-(will need a rebase onto `main` once #56 merges — expected clean, same shape as the #54/#55 dance).
-Coordinator independently re-verified (base branch, file scope, no AI attribution, all 4 GitHub CI
-checks green) before releasing the worker. **#27's two sub-issues are both done and awaiting
-explicit merge approval** — neither #117 nor #118 has been merged.
+a run — flagged clearly in the PR body. **Merged, on explicit user go-ahead**: #117 (base `main`)
+merged first (`a7de6b0`); #118 was still based on `feat/27a-record-promise`, and deleting that
+branch doesn't auto-retarget a dependent PR — only deleting the head branch AND the dependent PR
+having no new commits since does that, and this one needed a real rebase anyway (its commits sat
+on #56's pre-squash SHA). Coordinator rebased #118's branch onto post-merge `main` in its worktree
+(clean, no conflicts — git recognized #56's squashed commit as already-applied), reran the full
+backend suite (282 passed, 1 skipped, ruff clean), force-pushed, then retargeted the PR's base to
+`main` via `gh pr edit --base main`. Retargeting alone doesn't trigger this repo's CI (the
+`pull_request` workflow only listens for `opened`/`synchronize`/`reopened`, not `edited`), so the
+coordinator closed and reopened the PR to force a fresh run — all 4 checks green against the new
+base — before squash-merging (`615b32b`). Worktrees and branches (local + remote) for both #56 and
+#57 cleaned up. Neither PR body included a `Closes #N` keyword, so #56/#57/#27 didn't auto-close on
+merge; the coordinator closed all three manually with summaries. **#27 (promise recording +
+watching) is fully done and merged to `main`.** Next up: #28 (collection cadence scheduler), now
+unblocked.
