@@ -1,0 +1,145 @@
+# Nightly §17 acceptance run (#37): e2e/tests/acceptance.spec.ts against the
+# REAL QuickBooks sandbox and the REAL Gmail test mailbox. Too slow and too
+# stateful for per-PR CI (ci.yml's e2e job stays as-is); this one is cron +
+# manual dispatch, uploads the whole Playwright report (video + trace of the
+# run — the sales demo and the proof), and skips neutrally when the sandbox
+# secrets are absent (forks, or before a human has minted them).
+#
+# Secrets it needs (all in the repo's Actions secrets):
+#   Same as ci.yml's e2e job:
+#     CLERK_SECRET_KEY, CLERK_FRONTEND_API_URL, CLERK_AUTHORIZED_PARTIES,
+#     NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY, APP_ENCRYPTION_KEY, SEED_ADMIN_PASSWORD,
+#     E2E_TOTP_SECRET, E2E_QBO_SANDBOX_REALM_ID, E2E_GMAIL_TEST_ADDRESS
+#   The worker's external services (the product's own loop runs here):
+#     QBO_CLIENT_ID, QBO_CLIENT_SECRET          Intuit app; also used by e2e/helpers/qbo.ts
+#     GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET    Google OAuth client; also used by e2e/helpers/gmail.ts
+#     GCP_SA_KEY                                Vertex AI (Gemini) service-account JSON, as in ci.yml's evals job
+#   Sandbox grants minted by a human, ONLY for e2e (gate: both must be set):
+#     E2E_QBO_REFRESH_TOKEN                     refresh token for the sandbox company (e2e/helpers/qbo.ts)
+#     E2E_GMAIL_TEST_REFRESH_TOKEN              refresh token for the test mailbox's own inbox (e2e/helpers/gmail.ts)
+#
+# Known gap, stated not hidden: the dev tenant's QBO + Gmail CONNECTIONS live
+# in the `integrations` table and come only from the app's OAuth flows (a
+# human clicking through /integrations). This job boots a fresh Postgres, so
+# until there is a way to establish those connections without a browser
+# session (a persistent staging database, or a seeding path — out of #37's
+# scope), the spec reaches its GET /integrations guard and skips loudly there.
+
+name: Acceptance (§17)
+
+on:
+  schedule:
+    - cron: "0 3 * * *" # 03:00 UTC nightly
+  workflow_dispatch:
+
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    env:
+      HAS_SANDBOX_SECRETS: ${{ secrets.E2E_QBO_REFRESH_TOKEN != '' && secrets.E2E_GMAIL_TEST_REFRESH_TOKEN != '' }}
+      DATABASE_URL: postgresql://app:app@127.0.0.1:5433/keptcash
+    steps:
+      - if: env.HAS_SANDBOX_SECRETS != 'true'
+        run: echo "::notice::acceptance skipped, E2E_QBO_REFRESH_TOKEN / E2E_GMAIL_TEST_REFRESH_TOKEN secrets are not set"
+
+      - if: env.HAS_SANDBOX_SECRETS == 'true'
+        uses: actions/checkout@v4
+      - if: env.HAS_SANDBOX_SECRETS == 'true'
+        uses: astral-sh/setup-uv@v5
+      - if: env.HAS_SANDBOX_SECRETS == 'true'
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - if: env.HAS_SANDBOX_SECRETS == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - if: env.HAS_SANDBOX_SECRETS == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - if: env.HAS_SANDBOX_SECRETS == 'true'
+        name: Start Postgres
+        run: docker compose up -d db && timeout 60 bash -c 'until docker compose exec -T db pg_isready -U app -d keptcash; do sleep 1; done'
+
+      - if: env.HAS_SANDBOX_SECRETS == 'true'
+        name: Start api + worker
+        # Unlike ci.yml, the WORKER runs too: §17 is the product's own loop
+        # (sync → open → diagnose → draft → send → poll → classify → match).
+        run: |
+          cd backend && uv sync
+          uv run python -m app.migrate
+          uv run uvicorn app.main:app --port 8000 &
+          uv run python -m app.worker &
+        env:
+          QBO_ENVIRONMENT: sandbox
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          CLERK_FRONTEND_API_URL: ${{ secrets.CLERK_FRONTEND_API_URL }}
+          CLERK_AUTHORIZED_PARTIES: ${{ secrets.CLERK_AUTHORIZED_PARTIES }}
+          APP_ENCRYPTION_KEY: ${{ secrets.APP_ENCRYPTION_KEY }}
+          QBO_CLIENT_ID: ${{ secrets.QBO_CLIENT_ID }}
+          QBO_CLIENT_SECRET: ${{ secrets.QBO_CLIENT_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_CLOUD_PROJECT: ${{ vars.GOOGLE_CLOUD_PROJECT || 'keptcash' }}
+          GOOGLE_CLOUD_LOCATION: ${{ vars.GOOGLE_CLOUD_LOCATION || 'global' }}
+
+      - if: env.HAS_SANDBOX_SECRETS == 'true'
+        name: Start web
+        run: |
+          cd frontend && pnpm install && pnpm build
+          pnpm start &
+        env:
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+
+      - if: env.HAS_SANDBOX_SECRETS == 'true'
+        name: Install e2e deps
+        run: cd e2e && pnpm install && pnpm exec playwright install --with-deps chromium
+
+      - if: env.HAS_SANDBOX_SECRETS == 'true'
+        name: Wait for stack
+        run: |
+          timeout 60 bash -c 'until curl -sf http://127.0.0.1:8000/healthz; do sleep 1; done'
+          timeout 60 bash -c 'until curl -sf http://127.0.0.1:3000; do sleep 1; done'
+
+      - if: env.HAS_SANDBOX_SECRETS == 'true'
+        name: Seed dev data
+        run: cd backend && uv run python -m app.seed_dev
+        env:
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          SEED_ADMIN_PASSWORD: ${{ secrets.SEED_ADMIN_PASSWORD }}
+
+      - if: env.HAS_SANDBOX_SECRETS == 'true'
+        name: Run §17 acceptance spec
+        run: cd e2e && pnpm exec playwright test tests/acceptance.spec.ts
+        env:
+          CI: "true"
+          QBO_ENVIRONMENT: sandbox
+          APP_ENCRYPTION_KEY: ${{ secrets.APP_ENCRYPTION_KEY }}
+          E2E_QBO_SANDBOX_REALM_ID: ${{ secrets.E2E_QBO_SANDBOX_REALM_ID }}
+          E2E_QBO_REFRESH_TOKEN: ${{ secrets.E2E_QBO_REFRESH_TOKEN }}
+          QBO_CLIENT_ID: ${{ secrets.QBO_CLIENT_ID }}
+          QBO_CLIENT_SECRET: ${{ secrets.QBO_CLIENT_SECRET }}
+          E2E_GMAIL_TEST_ADDRESS: ${{ secrets.E2E_GMAIL_TEST_ADDRESS }}
+          E2E_GMAIL_TEST_REFRESH_TOKEN: ${{ secrets.E2E_GMAIL_TEST_REFRESH_TOKEN }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          E2E_TOTP_SECRET: ${{ secrets.E2E_TOTP_SECRET }}
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          SEED_ADMIN_PASSWORD: ${{ secrets.SEED_ADMIN_PASSWORD }}
+
+      - if: always() && env.HAS_SANDBOX_SECRETS == 'true'
+        name: Upload report, video and trace
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-playwright-report
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          retention-days: 30

@@ -38,7 +38,7 @@ export function requireGmailTestMailboxCredentials(): GmailTestCredentials {
   return { clientId, clientSecret, refreshToken };
 }
 
-async function testMailboxAccessToken(creds: GmailTestCredentials): Promise<string> {
+export async function testMailboxAccessToken(creds: GmailTestCredentials): Promise<string> {
   const res = await fetch(GOOGLE_TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -110,4 +110,84 @@ export async function pollForGmailMessage(
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
   return null;
+}
+
+export interface OriginalHeaders {
+  messageId: string;
+  from: string;
+  subject: string;
+}
+
+/**
+ * Reads the RFC822 Message-ID/From/Subject off the ORIGINAL send, as seen
+ * from the test mailbox's own copy — needed so a reply threads correctly on
+ * both sides (and, critically, on the tenant's own sending mailbox, which is
+ * what `gmail_poll` actually re-fetches).
+ */
+export async function fetchOriginalHeaders(
+  token: string,
+  gmailMessageId: string,
+): Promise<OriginalHeaders> {
+  const res = await fetch(
+    `${GMAIL_API_URL}/users/me/messages/${gmailMessageId}?format=metadata` +
+      "&metadataHeaders=Message-ID&metadataHeaders=From&metadataHeaders=Subject",
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  if (!res.ok) {
+    throw new Error(`Gmail original-message fetch failed: ${res.status} ${await res.text()}`);
+  }
+  const body = (await res.json()) as {
+    payload?: { headers?: Array<{ name: string; value: string }> };
+  };
+  const headers = body.payload?.headers ?? [];
+  const find = (name: string) =>
+    headers.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value;
+  const messageId = find("Message-ID");
+  const from = find("From");
+  const subject = find("Subject");
+  if (!messageId || !from || !subject) {
+    throw new Error("Original message is missing Message-ID/From/Subject headers");
+  }
+  return { messageId, from, subject };
+}
+
+/**
+ * Sends an in-thread reply FROM the test mailbox, as the customer would.
+ * `threadId` is the test mailbox's own id for the conversation (the polled
+ * message's own id); `In-Reply-To`/`References` carry the ORIGINAL message's
+ * RFC822 Message-ID so Gmail threads the reply back into the SAME thread id
+ * on the tenant's sending mailbox — the id `gmail_poll` already has on file
+ * as `communications.gmail_message_id`.
+ */
+export async function sendGmailReply(
+  token: string,
+  threadId: string,
+  original: OriginalHeaders,
+  body: string,
+): Promise<void> {
+  const subject = original.subject.toLowerCase().startsWith("re:")
+    ? original.subject
+    : `Re: ${original.subject}`;
+  const raw = [
+    `To: ${original.from}`,
+    `Subject: ${subject}`,
+    `In-Reply-To: ${original.messageId}`,
+    `References: ${original.messageId}`,
+    "Content-Type: text/plain; charset=utf-8",
+    "",
+    body,
+  ].join("\r\n");
+  const encoded = Buffer.from(raw, "utf-8")
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+  const res = await fetch(`${GMAIL_API_URL}/users/me/messages/send`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ raw: encoded, threadId }),
+  });
+  if (!res.ok) {
+    throw new Error(`Gmail reply send failed: ${res.status} ${await res.text()}`);
+  }
 }
