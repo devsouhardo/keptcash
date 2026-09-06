@@ -228,3 +228,15 @@ Default Credentials, so `backend/app/ai/llm.py` still can't authenticate locally
 runs `gcloud auth application-default login`.
 Refs: domains/qbo-sync/README.md (updated), domains/l2-case-engine/README.md (updated),
 signals/contacts-table-never-populated.md (resolved), PR #114.
+
+## 2026-09-06 · Doppler audit: config was fine, "no e2e credentials" was a false alarm · #infra
+What: audited every Doppler secret in `keptcash`/`dev`. Deleted `ANTHROPIC_API_KEY` (empty, unused
+since the Gemini/Vertex swap, not in `.env.example`). `OPENAI_API_KEY` stays empty on purpose
+(reserved for #33's embeddings). Found the real story behind every "no Doppler/.env credentials"
+claim in this session's PRs (#110-#112, #114): `e2e`'s `pnpm test` is a bare `playwright test`,
+never wrapped in `doppler run --`, so workers running it directly got a false negative. Ran
+`doppler run -- pnpm exec playwright test` for real: 11/11 non-sandbox e2e tests green, plus the
+backend's own `RUN_LIVE=1 pytest -m live` smoke test green — both for the first time. One real gap
+remains: `CLERK_WEBHOOK_SECRET` is genuinely empty and used by `/webhooks/clerk`; it can only come
+from configuring a webhook in the Clerk Dashboard, not something fillable from here.
+Refs: domains/l3-conversation-engine/README.md (updated, corrects the false-blocker claim).

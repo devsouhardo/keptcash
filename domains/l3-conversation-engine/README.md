@@ -36,6 +36,16 @@ Gemini response. Next: dispatch #26, split into #54/#55 same as #24 was.
   report blocked-not-faked until credentials land here, per `docs/VERIFICATION.md`.
 - One shared stack (ports 5433/8000/3000) — orchestration workers each get their own worktree so
   their `dev-local` stacks don't collide, but only one truth for `main`.
+- **Correction (2026-09-06): "no Doppler/.env credentials on this machine" was wrong.** Every
+  worker this loop dispatched (#52/#53/#25/#113) reported `cd e2e && pnpm test` failing for lack
+  of credentials — but `e2e`'s `test` script is a bare `playwright test`, not wrapped in
+  `doppler run --`, so the failure was a missing command prefix, not missing secrets. Doppler
+  (`keptcash`, config `dev`) has real values for everything actually needed; verified by running
+  `doppler run -- pnpm exec playwright test` and getting 11/11 non-sandbox-gated e2e tests green,
+  plus the backend's own `RUN_LIVE=1 pytest -m live` smoke test green. Future dispatch briefs for
+  this loop should NOT repeat the "no e2e credentials" caveat — the real remaining gaps are
+  [[contacts-table-never-populated]] (fixed) and no live Gmail/QBO **sandbox** OAuth token, which
+  is a different, still-real gap (see above).
 
 ## Backlog
 - [x] #24 (tracking parent, closed) — split below, both merged.
