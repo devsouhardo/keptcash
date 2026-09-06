@@ -73,7 +73,7 @@ def load_jsonl(path: Path) -> list[Case]:
 def classify(text: str) -> dict[str, Any]:
     """Same prompt, schema, retry and fallback as `app.ai.classify.classify_reply`:
     `{label, confidence, extracted}`, or UNKNOWN at confidence 0 after two bad replies."""
-    prompt = load_prompt("classify_v1")
+    prompt = load_prompt("classify_v2")
     for _ in range(2):
         try:
             result = complete(

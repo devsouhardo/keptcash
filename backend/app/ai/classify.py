@@ -70,7 +70,7 @@ def classify_reply(conn: psycopg.Connection[Any], job: Job) -> None:
     assert isinstance(reply_body, str)
 
     started = datetime.now(UTC)
-    prompt = load_prompt("classify_v1")
+    prompt = load_prompt("classify_v2")
     user = quote_untrusted(reply_body)
     tokens_in = tokens_out = 0
     model = model_for(Task.CLASSIFY)

@@ -215,7 +215,7 @@ def test_each_label_is_stored_verbatim_and_queued(
     run = _agent_run(scenario)
     assert run["trigger"] == "reply_webhook"
     assert run["model"] == "gemini-3.5-flash-lite"
-    assert run["prompt_version"] == "classify_v1"
+    assert run["prompt_version"] == "classify_v2"
     assert (run["tokens_in"], run["tokens_out"]) == (11, 7)
     assert run["action"] == "classify"
     assert run["confidence"] == pytest.approx(0.86)
