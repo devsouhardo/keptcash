@@ -149,6 +149,13 @@ def _customer_values(row: Mapping[str, object]) -> tuple[str, str, str | None]:
     return qbo_id, name, terms
 
 
+def _primary_email(row: Mapping[str, object]) -> str | None:
+    email_ref = row.get("PrimaryEmailAddr")
+    if not isinstance(email_ref, Mapping):
+        return None
+    return _optional_text(email_ref.get("Address"))
+
+
 def _invoice_values(
     row: Mapping[str, object],
 ) -> tuple[str, str, str, int, int, date, date, str | None, str]:
@@ -208,7 +215,39 @@ def _upsert_customer(
     ).fetchone()
     if found is None or not isinstance(found[0], UUID):
         raise QBOSyncError("QBO customer could not be stored")
-    return found[0]
+    customer_id = found[0]
+    _upsert_contact(conn, tenant_id, customer_id, name, row)
+    return customer_id
+
+
+def _upsert_contact(
+    conn: psycopg.Connection[Any],
+    tenant_id: UUID,
+    customer_id: UUID,
+    name: str,
+    row: Mapping[str, object],
+) -> None:
+    """Populate the billing contact from QBO's primary email, if given.
+
+    `email` is the row's identity: it never changes, so a resync only
+    refreshes `name`. `is_billing` and `bounced_at` are not owned by sync
+    once set — in particular a resync must never clear a real bounce flag
+    recorded by gmail_bounce.py (#53).
+    """
+
+    email = _primary_email(row)
+    if email is None:
+        return
+    conn.execute(
+        """
+        insert into contacts (tenant_id, customer_id, email, name, is_billing)
+        values (%s, %s, %s, %s, true)
+        on conflict (tenant_id, customer_id, email) do update
+          set name = excluded.name
+          where contacts.name is distinct from excluded.name
+        """,
+        (tenant_id, customer_id, email, name),
+    )
 
 
 def _local_customer(

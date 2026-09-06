@@ -37,13 +37,20 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _customer(qbo_id: str = "customer-1", name: str = "Acme Manufacturing") -> dict[str, Any]:
-    return {
+def _customer(
+    qbo_id: str = "customer-1",
+    name: str = "Acme Manufacturing",
+    email: str | None = None,
+) -> dict[str, Any]:
+    row: dict[str, Any] = {
         "Id": qbo_id,
         "DisplayName": name,
         "SalesTermRef": {"value": "Net 30"},
         "MetaData": {"LastUpdatedTime": "2026-08-31T10:00:00-07:00"},
     }
+    if email is not None:
+        row["PrimaryEmailAddr"] = {"Address": email}
+    return row
 
 
 def _invoice(
@@ -166,6 +173,7 @@ def qbo_sync_fixture(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]
         conn.execute("delete from payments where tenant_id = %s", (tenant_id,))
         conn.execute("delete from credit_notes where tenant_id = %s", (tenant_id,))
         conn.execute("delete from invoices where tenant_id = %s", (tenant_id,))
+        conn.execute("delete from contacts where tenant_id = %s", (tenant_id,))
         conn.execute("delete from customers where tenant_id = %s", (tenant_id,))
         conn.execute("delete from integrations where tenant_id = %s", (tenant_id,))
         conn.execute("delete from tenants where id = %s", (tenant_id,))
@@ -509,3 +517,95 @@ def test_qbo_sync_records_fetch_error_in_sync_health_without_killing_worker(
     assert "QBO API request failed" in health[0]["last_error"]
     # A failed run must not advance last_sync_at, or the next delta skips rows.
     assert health[1] is None
+
+
+def test_qbo_sync_writes_billing_contact_from_primary_email(
+    qbo_sync_fixture: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A customer with PrimaryEmailAddr produces a billing contacts row (#113)."""
+    from app.connectors.qbo_sync import qbo_sync
+
+    tenant_id = qbo_sync_fixture["tenant_id"]
+    state = qbo_sync_fixture["state"]
+    state["customers"] = [_customer(email="ap@acme.example")]
+    monkeypatch.setattr("app.connectors.qbo._http_transport", _transport_for(state))
+
+    with tenant_connection(tenant_id) as conn:
+        qbo_sync(conn, _job(tenant_id))
+
+    with admin_connection() as conn:
+        rows = conn.execute(
+            """
+            select ct.email, ct.name, ct.is_billing, ct.bounced_at
+            from contacts ct
+            join customers c on c.id = ct.customer_id
+            where ct.tenant_id = %s and c.qbo_id = %s
+            """,
+            (tenant_id, "customer-1"),
+        ).fetchall()
+
+    assert rows == [("ap@acme.example", "Acme Manufacturing", True, None)]
+
+
+def test_qbo_sync_writes_no_contact_when_primary_email_absent(
+    qbo_sync_fixture: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """QBO sandbox data commonly omits PrimaryEmailAddr; sync must not invent one."""
+    from app.connectors.qbo_sync import qbo_sync
+
+    tenant_id = qbo_sync_fixture["tenant_id"]
+    state = qbo_sync_fixture["state"]
+    state["customers"] = [_customer(email=None)]
+    monkeypatch.setattr("app.connectors.qbo._http_transport", _transport_for(state))
+
+    with tenant_connection(tenant_id) as conn:
+        qbo_sync(conn, _job(tenant_id))
+
+    with admin_connection() as conn:
+        rows = conn.execute(
+            "select count(*) from contacts where tenant_id = %s", (tenant_id,)
+        ).fetchone()
+
+    assert rows == (0,)
+
+
+def test_qbo_sync_billing_contact_is_idempotent_and_preserves_bounce(
+    qbo_sync_fixture: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A resync must not duplicate the contact row nor clear a real bounce flag."""
+    from app.connectors.qbo_sync import qbo_sync
+
+    tenant_id = qbo_sync_fixture["tenant_id"]
+    state = qbo_sync_fixture["state"]
+    state["customers"] = [_customer(email="ap@acme.example")]
+    monkeypatch.setattr("app.connectors.qbo._http_transport", _transport_for(state))
+
+    with tenant_connection(tenant_id) as conn:
+        qbo_sync(conn, _job(tenant_id))
+
+    # gmail_bounce.py (#53) owns bounced_at; simulate a real bounce being recorded.
+    with admin_connection() as conn:
+        conn.execute(
+            "update contacts set bounced_at = now() where tenant_id = %s", (tenant_id,)
+        )
+        bounced_at = conn.execute(
+            "select bounced_at from contacts where tenant_id = %s", (tenant_id,)
+        ).fetchone()
+    assert bounced_at is not None and bounced_at[0] is not None
+
+    # A resync with the same email must not duplicate the row or clear the bounce.
+    state["customers"] = [_customer(name="Acme Mfg Renamed", email="ap@acme.example")]
+    with tenant_connection(tenant_id) as conn:
+        qbo_sync(conn, _job(tenant_id))
+
+    with admin_connection() as conn:
+        rows = conn.execute(
+            "select email, name, is_billing, bounced_at from contacts where tenant_id = %s",
+            (tenant_id,),
+        ).fetchall()
+
+    assert len(rows) == 1
+    assert rows[0][0] == "ap@acme.example"
+    assert rows[0][1] == "Acme Mfg Renamed"
+    assert rows[0][2] is True
+    assert rows[0][3] is not None
