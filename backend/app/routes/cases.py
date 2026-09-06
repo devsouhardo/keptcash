@@ -25,7 +25,8 @@ from pydantic import BaseModel
 
 from ..audit import audit
 from ..auth import CurrentUser, current_user, require_role
-from ..engine.state import Actor, Event, transition
+from ..engine.disputes import create_dispute
+from ..engine.state import Actor, Event, InvalidTransition, transition
 from ..metrics import InvoiceRow, days_overdue
 from ..queue import enqueue
 from ..tenancy import tenant_connection
@@ -196,6 +197,17 @@ class RejectBody(BaseModel):
     reason: str
 
 
+class FlagDisputeBody(BaseModel):
+    reason: str | None = None
+    reason_claimed: str | None = None
+
+
+class ResolveDisputeBody(BaseModel):
+    resolution: str
+    outcome_amount_cents: int
+    escalate: bool = False
+
+
 def _latest_draft(conn: psycopg.Connection[Any], case_id: UUID) -> tuple[Any, ...] | None:
     return conn.execute(
         """
@@ -261,6 +273,116 @@ def _chars_changed(before: str, after: str) -> int:
         if tag != "equal":
             changed += (i2 - i1) + (j2 - j1)
     return changed
+
+
+@router.post("/cases/{case_id}/flag-dispute")
+def flag_dispute_route(
+    case_id: UUID,
+    body: FlagDisputeBody,
+    user: CurrentUser = Depends(require_role("staff")),  # noqa: B008
+) -> dict[str, object]:
+    """Staff flags a customer claim: create the dispute and move → DISPUTED."""
+
+    reason = body.reason_claimed if body.reason_claimed is not None else body.reason
+    if reason is None or not reason.strip():
+        raise HTTPException(status_code=422, detail="reason_claimed must not be blank")
+
+    with tenant_connection(user.tenant_id) as conn:
+        try:
+            dispute_id, state = create_dispute(
+                conn,
+                user.tenant_id,
+                case_id,
+                reason.strip(),
+                actor=Actor("user", user.id),
+            )
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail="Case not found") from error
+        except InvalidTransition as error:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "invalid_state", "state": str(error).split(" + ", 1)[0]},
+            ) from error
+    return {"case_id": str(case_id), "dispute_id": str(dispute_id), "state": state}
+
+
+@router.post("/cases/{case_id}/resolve-dispute")
+def resolve_dispute(
+    case_id: UUID,
+    body: ResolveDisputeBody,
+    user: CurrentUser = Depends(require_role("manager")),  # noqa: B008
+) -> dict[str, object]:
+    """Manager records the human resolution and resumes or escalates the case."""
+
+    resolution = body.resolution.strip()
+    if not resolution:
+        raise HTTPException(status_code=422, detail="resolution must not be blank")
+    if body.outcome_amount_cents < 0:
+        raise HTTPException(status_code=422, detail="outcome_amount_cents must not be negative")
+
+    with tenant_connection(user.tenant_id) as conn:
+        row = conn.execute(
+            """
+            select d.id, cc.state
+            from disputes d
+            join collection_cases cc
+              on cc.id = d.case_id and cc.tenant_id = d.tenant_id
+            where d.tenant_id = %s and d.case_id = %s and d.resolution is null
+            order by d.flagged_at desc, d.id desc
+            limit 1
+            for update of d, cc
+            """,
+            (user.tenant_id, case_id),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Open dispute not found")
+        dispute_id, state = row
+        if state != "DISPUTED":
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "invalid_state", "state": state},
+            )
+
+        conn.execute(
+            """
+            update disputes
+            set resolution = %s, outcome_amount_cents = %s, resolved_by = %s
+            where tenant_id = %s and id = %s
+            """,
+            (
+                resolution,
+                body.outcome_amount_cents,
+                user.id,
+                user.tenant_id,
+                dispute_id,
+            ),
+        )
+        event = Event.ESCALATE if body.escalate else Event.RESUME
+        next_state = transition(conn, case_id, event, actor=Actor("user", user.id))
+        audit(
+            conn,
+            "user",
+            user.id,
+            "dispute_resolved",
+            "dispute",
+            dispute_id,
+            after={
+                "case_id": str(case_id),
+                "resolution": resolution,
+                "outcome_amount_cents": body.outcome_amount_cents,
+                "resolved_by": str(user.id),
+                "escalate": body.escalate,
+                "state": next_state,
+            },
+        )
+    return {
+        "case_id": str(case_id),
+        "dispute_id": str(dispute_id),
+        "resolution": resolution,
+        "outcome_amount_cents": body.outcome_amount_cents,
+        "resolved_by": str(user.id),
+        "state": next_state,
+    }
 
 
 @router.post("/cases/{case_id}/approve-send")

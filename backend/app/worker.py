@@ -17,6 +17,7 @@ from .connectors.gmail_replies import gmail_poll
 from .connectors.gmail_send import send_email
 from .connectors.qbo_sync import qbo_sync
 from .engine.diagnose import diagnose_case, diagnose_case_llm
+from .engine.disputes import flag_dispute
 from .engine.draft import draft_email
 from .engine.opener import open_cases
 from .engine.promises import record_promise, watch_promises
@@ -38,6 +39,7 @@ HANDLERS: dict[str, Handler] = {
     "gmail_poll": gmail_poll,
     "classify_reply": classify_reply,
     "route_reply": route_reply,
+    "flag_dispute": flag_dispute,
     "record_promise": record_promise,
     "watch_promises": watch_promises,
 }
