@@ -18,11 +18,15 @@ matching picks up). Produces: one merged PR per (sub-)issue, evidence in `eviden
 Timeline line per run.
 
 ## Current focus
-**#31 closed** — #58 (**PR #119**, `6e5f118`) and #59 (**PR #122**, `bec61ab`) merged. Wave 1
-of the independent work dispatched in parallel to six Claude general-purpose workers, each in its
-own worktree with its own `TEST_DATABASE_URL` and dev-server ports (the shared 5433/8000/3000
-stack serves `main` and is coordinator-owned): #32, #60, #61, #63, #65, #66. Wave 2 once those
-land: #64 (needs #32), #62 (needs #60 + #61), #67 (needs #66), #36 (needs #32), then #37 last.
+**Every buildable M4 issue is merged; two remain open on a human blocker.** #37's spec, QBO/Gmail
+helpers and nightly workflow are merged (PR #136) but its acceptance criterion (the full §17
+run, with video) cannot be met on this machine: `integrations` is empty (no QBO, no Gmail
+connection) and Doppler has no `E2E_GMAIL_TEST_REFRESH_TOKEN` / `E2E_QBO_REFRESH_TOKEN`. The
+human steps are listed on #37. Epic #41 closes with #37. Follow-ups #132 (classifier v2, gates
+green) and #133 (grounding currency) shipped the same day. Still needed from a human: a dev
+`OPENAI_API_KEY` in Doppler (live vectorizer + retrieval tests loud-skip without it), a
+`GCP_SA_KEY` GitHub secret (the `evals` CI job neutral-skips without it), and the two sandbox
+refresh tokens above.
 
 ## Constraints this loop must respect
 - Backend pytest recreates its test DB's public schema — concurrent workers MUST use distinct
@@ -55,10 +59,10 @@ land: #64 (needs #32), #62 (needs #60 + #61), #67 (needs #66), #36 (needs #32), 
   - [x] #66 — **PR #126 merged** (`568f225`). Eval runner + golden sets; live money gate RED at 90% (27/30), baseline committed as produced.
   - [x] #67 — **PR #131 merged** (`d380220`). 30-case injection suite, `evals` CI job (paths-filtered, neutral-skips without `GCP_SA_KEY`; needed `pull-requests: read` for the filter). Live: 8/30 red, no state/money action fires.
 - [x] #36 — **PR #134 merged** (`ef01060`). Two instrumentation gaps fixed: `qbo_synced` and `recovery_attributed` audit rows.
-- [ ] #37 — §17 acceptance e2e. In flight. **Live proof blocked**: `integrations` is empty on this machine (no QBO, no Gmail connection) and Doppler has no `E2E_GMAIL_TEST_REFRESH_TOKEN` / `E2E_QBO_REFRESH_TOKEN`; needs human OAuth consents.
-- [ ] #132 — classifier prompt: money gate 90% + forged payment notices labelled PAYMENT_CONFIRMED (filed from #66/#67 live runs).
-- [ ] #133 — grounding checker accepts wrong-currency amounts (filed from #67, three strict xfails).
-- [ ] #41 epic — closes when every line above is checked.
+- [ ] #37 — **PR #136 merged** (`abe7981`, `Refs` not `Closes`). Spec + helpers + nightly workflow. **Live proof blocked**: `integrations` is empty on this machine (no QBO, no Gmail connection) and Doppler has no `E2E_GMAIL_TEST_REFRESH_TOKEN` / `E2E_QBO_REFRESH_TOKEN`; needs human OAuth consents.
+- [x] #132 — **PR #138 merged** (`d9b9a41`). `classify_v2`: money 30/30, diagnosis 42/42, injection 30/30, baseline regenerated.
+- [x] #133 — **PR #137 merged** (`bc7429e`). `currency` token branch; xfails flipped.
+- [ ] #41 epic — open until #37's live run passes.
 
 ## Evidence & analysis
 `evidence/issue-58-exact-match.txt`, `evidence/issue-59-manual-match-api.txt`.
@@ -93,3 +97,9 @@ missing step. Filed #132 (classifier prompt) and #133 (grounding currency) from 
 evals. #37 dispatched; its live run is blocked on QBO + Gmail sandbox connections that only a
 human can create. Two more rate-limit cutoffs (session limit) hit workers mid-task; resumed or
 relaunched with no lost work.
+2026-09-07 | #37 (PR #136) merged with `Refs`, issue left open with the five human steps; e2e
+junk (15 `e2e-` customers, 22 NULL-confidence cases) purged from the shared dev DB because it
+broke `cases.spec.ts` locally. Coordinator did #133 and #132 directly (small): a `currency`
+token branch in the grounding checker, and `classify_v2` iterated three times against live
+Vertex until the money gate hit 30/30 with injection 0/30 and diagnosis 42/42; baseline
+regenerated. Milestone: 18 closed, 2 open (#37, #41), both blocked on sandbox OAuth consents.

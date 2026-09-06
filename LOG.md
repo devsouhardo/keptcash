@@ -322,3 +322,7 @@ read-only and a direct resolve attempt 403s. Added the two read endpoints
 needed but #29 hadn't built. All 5 CI checks green; squash-merged on explicit user go-ahead.
 **With #30 merged, epic #40 (M3: send → reply → classify → follow up) is fully closed.**
 Refs: domains/l3-conversation-engine/README.md (updated), PR #135 (merged).
+
+## 2026-09-07 · M4 built end to end; 18/20 closed, #37/#41 blocked on sandbox OAuth · #ai #ops
+What: payments match + attribute (#31/#32), RAG (#33), screens (#34), evals + CI gate (#35), reconstruction test (#36), §17 acceptance spec + nightly (#37, unproven here), classifier v2 + grounding currency fix (#132/#133) — PRs #119-#138 all merged one at a time with CI green. Live §17 run needs QBO + Gmail sandbox connections a human must create.
+Refs: domains/l4-payments-rag-evals/README.md (updated), issue #37 (human steps), epic #41.
