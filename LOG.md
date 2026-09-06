@@ -240,3 +240,21 @@ backend's own `RUN_LIVE=1 pytest -m live` smoke test green — both for the firs
 remains: `CLERK_WEBHOOK_SECRET` is genuinely empty and used by `/webhooks/clerk`; it can only come
 from configuring a webhook in the Clerk Dashboard, not something fillable from here.
 Refs: domains/l3-conversation-engine/README.md (updated, corrects the false-blocker claim).
+
+## 2026-09-06 · Reply classification + routing (#26, split #54/#55) merged · #ai
+What: #54 (`classify_reply` — 11-label schema, `quote_untrusted` quoting, retry-then-UNKNOWN
+fallback, communication/agent_runs storage) and #55 (`route_reply` — the label table as data,
+confidence-floor fail-closed, transitions, cadence markers, downstream enqueues) both dispatched
+via `/orchestration` to Codex workers, each with an infra hiccup recovered without losing worker
+state: #54's session/account expired mid-task (wedged CLI prompt, recovered via `worker-abandon` +
+a replacement worker reusing the same worktree/staged files); #55's first launch blocked on a
+stale Codex CLI update prompt (root-caused, fixed via `brew upgrade --cask codex`, retried clean).
+Both workers independently caught real TDD/scope gaps and asked before proceeding rather than
+guessing; both answers were checked against the actual schema/state machine/registered jobs before
+confirming. Both PRs independently re-verified (file scope, no AI attribution, all CI green, real
+observed TDD red→green, live proof against the running stack) before merging. The anticipated
+shared `backend/app/worker.py` registration conflict between the two PRs materialized on merging
+#116 second; resolved via rebase (kept both handler entries), reran the full suite, waited for
+fresh CI, then merged. **PR #115 and PR #116 both merged to `main` on explicit user go-ahead**;
+issues #54, #55, and parent #26 all closed. Worktrees and branches cleaned up.
+Refs: domains/l3-conversation-engine/README.md (updated), PR #115 (merged), PR #116 (merged).

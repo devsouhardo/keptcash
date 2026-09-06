@@ -21,10 +21,23 @@ from foundation-chain (#9, closed). Produces: one merged PR per (sub-)issue, evi
 **#24 and #25 both closed** — #52 (PR #110, `e4e964a`), #53 (PR #111, `3e753b5`), #25 (PR #112,
 `e392c42`) all merged, CI green throughout. M3's Gmail send/bounce/reply plumbing is done, and the
 [[contacts-table-never-populated]] gap it surfaced is fixed too (#113, PR #114, in [[qbo-sync]]).
-**#26 (reply classification) is now fully unblocked**: GitHub Actions billing, the GCP/Vertex
-billing hold, and (as of 2026-09-06) Application Default Credentials on this machine are all
-resolved — a real live call through `backend/app/ai/llm.py`'s exact client returned a genuine
-Gemini response. Next: dispatch #26, split into #54/#55 same as #24 was.
+**#26 (split into #54/#55) is closed — both merged.** #54 (reply classifier): **PR #115 merged**
+(`0b35b09`). #55 (label routing): **PR #116 merged** (`f21381d` after a rebase onto #115, squashed
+as `cba9076`). Both dispatched via `/orchestration` to Codex workers in parallel-safe fresh
+top-level worktrees off latest `main`; the anticipated shared `backend/app/worker.py` registration
+conflict between the two PRs materialized exactly as expected once #115 merged first — resolved by
+the coordinator via `git rebase origin/main` on the #55 worktree (kept both handler registrations),
+reran the full backend suite locally (266 passed, 1 skipped) before force-pushing, then waited for
+fresh CI (all 4 checks green on the rebased commit) before merging. #54's worker hit an
+expired-account CLI wedge mid-task, recovered via `worker-abandon` + a replacement worker in the
+same worktree (no files lost); #55's first launch hit a stale-Codex-CLI update-prompt block,
+recovered by upgrading Codex (0.152.1→0.153.4) and retrying. Both workers independently flagged
+real TDD-provenance gaps rather than assuming inherited/prior state was fine (#54: reconstructed an
+observed red/green cycle; #55: asked the coordinator to confirm four schema-level interpretations —
+all four checked out against the real `docs/schema.sql`/`state.py`/`worker.py` before being
+approved). Both PRs independently re-verified by the coordinator before merging. Worktrees and
+branches (local + remote) cleaned up after each merge. Next: #27 (record_promise / promise
+watcher, split #56/#57), now unblocked.
 
 ## Constraints this loop must respect
 - Golden rule 6 is this loop's whole point: inbound email/attachments are untrusted data, quoted
@@ -52,8 +65,11 @@ Gemini response. Next: dispatch #26, split into #54/#55 same as #24 was.
   - [x] #52 — **PR #110**, merged (`e4e964a`). Gmail send handler + per-domain throttle.
   - [x] #53 — **PR #111**, merged (`3e753b5`). Bounce detection + contact flagging.
 - [x] #25 — **PR #112**, merged (`e392c42`). Gmail reply ingestion + case threading.
-- [ ] #26 (tracking parent, split: #54 reply classifier, #55 label routing). Blocked on #25.
-- [ ] #27 (tracking parent, split: #56 record_promise, #57 promise watcher). Blocked on #26.
+- [x] #26 (tracking parent, closed) — split below, both merged.
+  - [x] #54 — **PR #115 merged** (`0b35b09`). Reply classifier.
+  - [x] #55 — **PR #116 merged** (`cba9076`, rebased onto #115 to resolve the shared
+    `worker.py` registration conflict). Label routing.
+- [ ] #27 (tracking parent, split: #56 record_promise, #57 promise watcher). Unblocked, next up.
 - [ ] #28 — collection cadence scheduler.
 - [ ] #29 — disputes: flag, queue, resolve.
 - [ ] #30 — frontend: communications + disputes screens.
@@ -104,3 +120,49 @@ HTML, attachment), idempotent rescan confirmed, cleaned up after. Coordinator in
 reran the 6 tests (6/6 green), checked the diff against the real schema (no invented columns),
 and confirmed CI green on GitHub before merging. **PR #112 merged (`e392c42`)**, #25 closed. M3's
 Gmail send/bounce/reply plumbing (epic #40, first slice) is done.
+2026-09-06 | #54 — `classify_reply`: exact 11-label schema, `quote_untrusted` quoting, malformed/
+unknown-label retry-then-UNKNOWN, `classification`+`classification_confidence` on the communication
+row, `agent_runs` write, enqueues `route_reply` for #55. Dispatched via `/orchestration` to a Codex
+worker in a fresh top-level worktree (`feat-26a-classifier`); that worker's underlying session/
+account expired mid-task, wedging its terminal on an interactive CLI prompt. Recovered without
+losing work: `worker-abandon` on the dead dispatch (bookkeeping only, no file changes), then
+`worker-start --retry-of` a fresh Codex worker into the *same* worktree so it inherited the
+already-staged files. That worker correctly flagged that TDD red/green hadn't been independently
+observed for the inherited implementation and reconstructed it (stashed the implementation,
+confirmed `ModuleNotFoundError`, restored, confirmed 18/18 green) before finishing. 18 classifier
+tests, 247 backend tests total (1 pre-existing skip), 19 e2e (1 guarded sandbox skip), full
+`scripts/checks.sh` gate green, all 4 GitHub CI checks green, plus a live queued run through the
+real Gemini transport with stored communication/agent_run/audit/route_payload confirmed and zero
+promise/dispute side effects on an injection-only reply. **PR #115 open, unmerged** (holding per
+standing instruction — do not merge without explicit approval). Coordinator independently
+re-verified the PR (file scope, no AI attribution in commit/body, CI status) before releasing the
+worker.
+2026-09-06 | #55 — `route_reply`: the 11-label routing table plus confidence-floor as data,
+transitions via `transition(case, Event.X)` only, case notes appended to `collection_cases.evidence`,
+cadence markers on the earliest `scheduled` `collection_actions` row, downstream enqueues
+(`record_promise`, `flag_dispute`, `diagnose_case`, `draft_email`), a `reply_routed` audit row per
+decision. Dispatched off latest `main` (independent of #54's unmerged files) via `/orchestration`
+to a Codex worker; first launch failed at `agent_readiness` on a stale-Codex-CLI update prompt —
+root-caused and fixed by upgrading Codex via `brew upgrade --cask codex` (0.152.1→0.153.4) rather
+than working around it, then retried cleanly. The worker asked the coordinator to confirm four
+schema-level interpretations left implicit by the issue text (evidence-jsonb notes, which
+`collection_actions` row cadence markers update, the CONTACTED→DIAGNOSING `Event.RETRY` sequencing
+before `diagnose_case`, and treating any unbounced billing contact as the WRONG_CONTACT alternate)
+— coordinator checked each against `docs/schema.sql`, `backend/app/engine/state.py`, and
+`backend/app/worker.py` before confirming all four; notably `diagnose_case()` early-returns unless
+the case is already in `DIAGNOSING`, so the RETRY-then-enqueue ordering the worker proposed was
+load-bearing, not stylistic. 19 routing tests, 248 backend tests total (1 pre-existing skip), 19
+e2e (1 guarded skip), full `scripts/checks.sh` gate green, all 4 GitHub CI checks green, plus a
+live `GENERAL_QUERY` job consumed by the real worker with the exact predicted state transition and
+downstream job observed. **PR #116 open, unmerged** (holding per standing instruction). Coordinator
+independently re-verified the PR before releasing the worker.
+2026-09-06 | merged both, on explicit user go-ahead. #115 squash-merged first (`824cf1e`). #116
+then showed the anticipated `backend/app/worker.py` conflict (both PRs add a HANDLERS registration
+line) — resolved by rebasing the #55 worktree onto latest `main` (kept both `"classify_reply"` and
+`"route_reply"` entries), reran the full backend suite locally post-rebase (266 passed, 1 skipped,
+ruff clean) before force-pushing, waited for fresh CI on the rebased commit (all 4 checks green),
+then squash-merged (`cba9076`). Both worktrees, local branches, and remote branches cleaned up.
+Both #54 and #55 auto-closed via their PR bodies' `Closes #N`; #26 closed manually with a summary
+comment since GitHub doesn't auto-close a tracking parent from sub-issue closure. **#26 (reply
+classification + routing) is fully done and merged to `main`.** Next up: #27 (record_promise +
+promise watcher, split #56/#57), now unblocked.
