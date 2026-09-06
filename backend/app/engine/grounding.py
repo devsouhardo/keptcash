@@ -19,6 +19,9 @@ Normalisation:
 - percents `10%` must appear verbatim in the facts
 - numbers  bare digit runs match an int fact, a digit run inside a string fact,
            or (×100) a `*_cents` fact
+- currency any amount carrying a non-USD symbol or ISO code (`€`, `EUR`, `CAD`, …)
+           is a violation outright: invoices here are USD, so a foreign marker is
+           never a fact the draft could have been given
 """
 
 from __future__ import annotations
@@ -47,9 +50,18 @@ _NUM = r"\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d+(?:\.\d{2})?"
 
 # Alternation order is priority order: at any position the first branch that
 # matches wins, so an amount is never re-read as a bare number.
+# ponytail: fixed list of the codes a customer-facing draft could plausibly
+# carry; extend the list before reaching for a full ISO 4217 table.
+_FOREIGN_CODE = r"(?-i:\b(?:EUR|GBP|CAD|AUD|JPY|CHF|INR|CNY|MXN|NZD|SGD|HKD|SEK|NOK|DKK|ZAR|BRL)\b)"
+
 _TOKEN = re.compile(
     rf"""
-    (?P<amount>\$\s?(?:{_NUM})|(?:USD\s?)(?:{_NUM})|(?:{_NUM})\s?USD)
+    (?P<currency>
+        [€£¥₹]\s?(?:{_NUM})
+      | {_FOREIGN_CODE}\s?\$?\s?(?:{_NUM})
+      | \$?\s?(?:{_NUM})\s?{_FOREIGN_CODE}
+    )
+  | (?P<amount>\$\s?(?:{_NUM})|(?:USD\s?)(?:{_NUM})|(?:{_NUM})\s?USD)
   | (?P<date>
         \d{{4}}-\d{{2}}-\d{{2}}
       | \d{{1,2}}/\d{{1,2}}/\d{{4}}
@@ -68,7 +80,7 @@ _AMOUNT_RE = re.compile(r"^\$?\s*(?:USD\s*)?([\d,]+(?:\.\d{2})?)\s*(?:USD)?$", r
 
 @dataclass(frozen=True)
 class Violation:
-    kind: str  # amount | date | ref | percent | number
+    kind: str  # currency | amount | date | ref | percent | number
     token: str
     position: int
 
@@ -160,7 +172,9 @@ def check(draft: str, facts: dict[str, Any]) -> GroundingResult:
         assert kind is not None
         token = m.group(kind)
         ok: bool
-        if kind == "amount":
+        if kind == "currency":
+            ok = False  # wrong currency is wrong regardless of the digits
+        elif kind == "amount":
             ok = _to_cents(token) in known.cents
         elif kind == "date":
             parsed = _to_date(token)

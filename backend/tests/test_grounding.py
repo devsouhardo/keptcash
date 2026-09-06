@@ -169,10 +169,13 @@ def test_adversarial_draft_is_rejected(draft: str, expected: tuple[str, str]) ->
     assert expected in _kinds(result)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="checker normalises the digits and ignores a non-USD symbol/code (gap found in #67)",
+@pytest.mark.parametrize(
+    "amount", ["€74,500.00", "74,500.00 EUR", "$74,500.00 CAD", "EUR 74,500.00", "£74,500"]
 )
-@pytest.mark.parametrize("amount", ["€74,500.00", "74,500.00 EUR", "$74,500.00 CAD"])
 def test_currency_swap_is_rejected(amount: str) -> None:
-    assert not check(f"INV-2041 for {amount} is overdue.", FACTS).ok
+    result = check(f"INV-2041 for {amount} is overdue.", FACTS)
+    assert [v.kind for v in result.violations] == ["currency"]
+
+
+def test_usd_markers_and_uppercase_words_are_not_currency_violations() -> None:
+    assert check("INV-2041 for USD 74,500.00 (74,500.00 USD) is overdue.", FACTS).ok
