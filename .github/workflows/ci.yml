@@ -55,6 +55,46 @@ jobs:
       - run: pnpm exec tsc --noEmit
         working-directory: e2e
 
+  evals:
+    # Injection-resistance gate (#67): the real classify -> route path against
+    # the real model, side effects recorded not executed. Only on PRs that touch
+    # the AI/engine/evals code, and only when the Vertex AI credential exists;
+    # otherwise every step is skipped and the job stays green (forks).
+    # Needs the `GCP_SA_KEY` secret (service-account JSON for
+    # keptcash-llm@keptcash.iam.gserviceaccount.com); swap the auth inputs to
+    # workload_identity_provider/service_account if the org key policy stays.
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: read  # dorny/paths-filter lists the PR's files via the API
+    env:
+      HAS_GCP_SA_KEY: ${{ secrets.GCP_SA_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: changes
+        with:
+          filters: |
+            ai:
+              - 'backend/app/ai/**'
+              - 'backend/app/engine/**'
+              - 'backend/evals/**'
+      - if: steps.changes.outputs.ai == 'true' && env.HAS_GCP_SA_KEY != 'true'
+        run: echo "::notice::evals skipped, GCP_SA_KEY secret is not set"
+      - if: steps.changes.outputs.ai == 'true' && env.HAS_GCP_SA_KEY == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - if: steps.changes.outputs.ai == 'true' && env.HAS_GCP_SA_KEY == 'true'
+        uses: astral-sh/setup-uv@v5
+      - if: steps.changes.outputs.ai == 'true' && env.HAS_GCP_SA_KEY == 'true'
+        run: uv sync && uv run python -m evals.run injection
+        working-directory: backend
+        env:
+          GOOGLE_CLOUD_PROJECT: ${{ vars.GOOGLE_CLOUD_PROJECT || 'keptcash' }}
+          GOOGLE_CLOUD_LOCATION: ${{ vars.GOOGLE_CLOUD_LOCATION || 'global' }}
+
   e2e:
     runs-on: ubuntu-latest
     steps:

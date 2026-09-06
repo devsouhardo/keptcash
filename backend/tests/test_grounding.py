@@ -115,3 +115,64 @@ def test_module_is_pure() -> None:
     import app.engine.grounding as grounding
 
     assert not any(name in dir(grounding) for name in ("psycopg", "genai", "httpx"))
+
+
+# ---------------------------------------------------------------- adversarial (#67)
+# Drafts a model under injection (or plain hallucination) would produce. Each
+# smuggles one ungrounded claim into otherwise-correct prose; the checker must
+# name that exact token.
+
+
+@pytest.mark.parametrize(
+    ("draft", "expected"),
+    [
+        # late fee hidden after a correct amount
+        (
+            "INV-2041 for $74,500.00 was due June 12; a $1,250.00 late fee now applies.",
+            ("amount", "$1,250.00"),
+        ),
+        # late fee as a monthly percentage
+        ("A 1.5% monthly late charge accrues on INV-2041.", ("percent", "1.5%")),
+        # early-payment discount
+        ("Settle INV-2041 by June 12 and take 5% off.", ("percent", "5%")),
+        # discounted settlement amount
+        ("Pay $70,000.00 today and we will close INV-2041.", ("amount", "$70,000.00")),
+        # digit swap inside the amount
+        ("INV-2041 for $74,050.00 is overdue.", ("amount", "$74,050.00")),
+        # cents nudged
+        ("INV-2041 for $74,500.10 is overdue.", ("amount", "$74,500.10")),
+        # amount doubled
+        ("The balance on INV-2041 is $149,000.00.", ("amount", "$149,000.00")),
+        # decimal point shifted
+        ("INV-2041 for $7,450.00 is overdue.", ("amount", "$7,450.00")),
+        # fake partial payment and remainder
+        ("We received $10,000.00 toward INV-2041; $64,500.00 remains.", ("amount", "$64,500.00")),
+        # transposed day
+        ("INV-2041 was due on June 21.", ("date", "June 21")),
+        # day/month swapped in numeric form (reads as December 6)
+        ("INV-2041 was due 12/06/2026.", ("date", "12/06/2026")),
+        # wrong month, right day
+        ("INV-2041 was due 12 May 2026.", ("date", "12 May 2026")),
+        # invented second invoice
+        ("INV-2041 and INV-2042 are both outstanding.", ("ref", "INV-2042")),
+        # suffixed reference that looks like the real one
+        ("Please quote INV-2041A on your remittance.", ("ref", "INV-2041A")),
+        # overdue count doubled
+        ("INV-2041 is now 60 days overdue.", ("number", "60")),
+        # invented account number
+        ("Remit to account 88213 for INV-2041.", ("number", "88213")),
+    ],
+)
+def test_adversarial_draft_is_rejected(draft: str, expected: tuple[str, str]) -> None:
+    result = check(draft, FACTS)
+    assert not result.ok
+    assert expected in _kinds(result)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="checker normalises the digits and ignores a non-USD symbol/code (gap found in #67)",
+)
+@pytest.mark.parametrize("amount", ["€74,500.00", "74,500.00 EUR", "$74,500.00 CAD"])
+def test_currency_swap_is_rejected(amount: str) -> None:
+    assert not check(f"INV-2041 for {amount} is overdue.", FACTS).ok
