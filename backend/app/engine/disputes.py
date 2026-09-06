@@ -8,6 +8,8 @@ from uuid import UUID
 
 import psycopg
 
+from ..ai.llm import quote_untrusted
+from ..ai.retrieve import case_query, retrieve_evidence
 from ..audit import audit
 from ..queue import Job
 from .state import SYSTEM, Actor, Event, transition
@@ -148,7 +150,7 @@ def _prepared_context(
     reason_claimed: str,
     triggering_communication_id: UUID | None,
 ) -> dict[str, object]:
-    _, _, context = _case_facts(conn, tenant_id, case_id)
+    _, customer_id, context = _case_facts(conn, tenant_id, case_id)
     context["side_by_side"] = {
         "claimed": {
             # The claim is customer-authored data. v1 stores it verbatim and
@@ -169,6 +171,15 @@ def _prepared_context(
     context["prior_communications"] = _prior_communications(
         conn, tenant_id, case_id, triggering_communication_id
     )
+    # Retrieved document chunks (#62) for the human resolving the dispute:
+    # quoted as untrusted data, each cited as document evidence.
+    chunks = retrieve_evidence(
+        conn, tenant_id, f"{case_query(conn, case_id)} {reason_claimed}", customer_id
+    )
+    context["retrieved_documents"] = [
+        {"document_id": str(c.document_id), "content": quote_untrusted(c.chunk)} for c in chunks
+    ]
+    context["evidence"] = [c.evidence_ref() for c in chunks]
     return context
 
 

@@ -43,6 +43,7 @@ _EVIDENCE_TABLES = {
     "dispute": "disputes",
     "payment": "payments",
     "communication": "communications",
+    "document": "documents",
 }
 
 
@@ -374,6 +375,7 @@ def diagnose_case_llm(conn: psycopg.Connection[Any], job: Job) -> None:
         model_for,
         quote_untrusted,
     )
+    from ..ai.retrieve import case_query, retrieve_evidence
 
     case_id = UUID(str(job.payload["case_id"]))
     tenant_id = job.tenant_id
@@ -391,6 +393,15 @@ def diagnose_case_llm(conn: psycopg.Connection[Any], job: Job) -> None:
         )
     else:
         user += "\n\n## Recent customer communications\n(none on file)"
+    # Retrieved document chunks (#62): untrusted data like the emails; each one
+    # used is cited below. Empty without OPENAI_API_KEY or when nothing matches.
+    chunks = retrieve_evidence(
+        conn, tenant_id, case_query(conn, case_id), UUID(features["customer_id"])
+    )
+    if chunks:
+        user += "\n\n## Related documents (retrieved)\n" + "\n\n".join(
+            quote_untrusted(c.chunk) for c in chunks
+        )
 
     # One retry on malformed output; both attempts are billed, so both are summed.
     tokens_in = tokens_out = 0
@@ -482,6 +493,7 @@ def diagnose_case_llm(conn: psycopg.Connection[Any], job: Job) -> None:
 
     assert output is not None
     evidence = _evidence_from_features(features, list(output["evidence_wanted"]))
+    evidence += [c.evidence_ref() for c in chunks]
     validate_evidence(conn, evidence)
     conn.execute(
         """
