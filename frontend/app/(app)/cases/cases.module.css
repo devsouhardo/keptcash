@@ -86,3 +86,74 @@
   font-size: 13px;
   font-family: inherit;
 }
+
+.tabs {
+  display: flex;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.tab,
+.tabActive {
+  border: 1px solid #242424;
+  padding: 6px 12px;
+  font-size: 13px;
+  text-decoration: none;
+  color: #a4a4a4;
+}
+
+.tabActive {
+  color: #000;
+  background: #fff;
+  border-color: #fff;
+}
+
+.runs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.runs > li {
+  border-bottom: 1px solid #161616;
+}
+
+.runs > li:last-child {
+  border-bottom: none;
+}
+
+.run {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 8px 0;
+  font-size: 13px;
+  cursor: pointer;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.run::-webkit-details-marker {
+  display: none;
+}
+
+.steps {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  display: grid;
+  grid-template-columns: 24px 140px 1fr;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: 13px;
+}
+
+.steps pre {
+  margin: 0;
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
