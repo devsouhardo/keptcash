@@ -16,6 +16,7 @@ const navigation = [
   ["Communications", "/communications"],
   ["Disputes", "/disputes"],
   ["Payments", "/payments"],
+  ["Analytics", "/analytics"],
   ["Integrations", "/integrations"],
   ["Audit", "/audit"],
   ["Settings", "/settings"],
