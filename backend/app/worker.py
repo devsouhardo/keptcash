@@ -11,6 +11,7 @@ from uuid import UUID
 
 import psycopg
 
+from .connectors.gmail_send import send_email
 from .connectors.qbo_sync import qbo_sync
 from .engine.diagnose import diagnose_case, diagnose_case_llm
 from .engine.draft import draft_email
@@ -27,6 +28,7 @@ HANDLERS: dict[str, Handler] = {
     "diagnose_case": diagnose_case,
     "diagnose_case_llm": diagnose_case_llm,
     "draft_email": draft_email,
+    "send_email": send_email,
 }
 RECURRING: dict[str, timedelta] = {
     "qbo_sync": timedelta(minutes=5),
