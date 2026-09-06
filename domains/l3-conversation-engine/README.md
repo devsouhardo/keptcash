@@ -63,8 +63,10 @@ user instruction — a change from the Claude Sonnet high-effort workers used fo
 overlap, the trivial `backend/app/worker.py` registration lines, auto-merged cleanly this time
 (different insertion points in the file), unlike the #54/#55 and #56/#57 conflicts — still verified
 by rebasing #28 onto post-#29-merge `main` and rerunning the full suite (292 passed) before merging
-regardless, since a clean git merge doesn't by itself prove the combined code still works. Next up:
-#30 (frontend: communications + disputes screens), now unblocked.
+regardless, since a clean git merge doesn't by itself prove the combined code still works.
+**#30 (frontend: communications + disputes screens) is built and independently verified against
+the running app — PR #135 open, unmerged, holding for explicit approval.** Once merged, every
+issue in this loop's charter (#24–#30, epic #40) is closed.
 
 ## Constraints this loop must respect
 - Golden rule 6 is this loop's whole point: inbound email/attachments are untrusted data, quoted
@@ -103,7 +105,8 @@ regardless, since a clean git merge doesn't by itself prove the combined code st
 - [x] #28 — **PR #121 merged** (`7e536a2`). Cadence scheduler; coordinator found+fixed a real
   stale-anchor bug before merging (see Timeline).
 - [x] #29 — **PR #120 merged** (`7327de2`). Disputes flag/resolve.
-- [ ] #30 — frontend: communications + disputes screens. Unblocked, next up.
+- [ ] #30 — frontend: communications + disputes screens. **PR #135 open, unmerged**
+  (holding per standing instruction — do not merge without explicit approval).
 
 ## Evidence & analysis
 `evidence/` — none yet (live e2e stays blocked; see Current focus).
@@ -276,3 +279,35 @@ works, so the rebase-and-reverify discipline from #55/#118 applied regardless), 
 (local + remote) for both cleaned up. Neither PR body used a `Closes #N` keyword, so #28/#29 didn't
 auto-close — closed manually with summaries. **#28 and #29 are fully done and merged to `main`.**
 Next up: #30 (frontend: communications + disputes screens), now unblocked.
+2026-09-06 | #30 — communications thread + disputes queue/resolve screens. The issue's file
+list was frontend + e2e only, but the frontend's own contract endpoints named in the planning
+pack (`GET /communications?case_id=`, `GET /disputes`) didn't exist yet after #29 — only the
+manager-gated `POST /cases/{id}/resolve-dispute` did (#29 built the flag/resolve mutation, not
+the two read endpoints the screens need). Added `backend/app/routes/communications.py` and
+`backend/app/routes/disputes.py` as the minimum needed to make the screens real; resolution
+itself is untouched, reusing #29's route as-is. `engine/disputes.py`'s private
+`_prepared_context` promoted to public `prepared_context` for the new detail route to reuse —
+same pattern this loop already flagged for `_bucket_label` in [[l1-screens]]. 14 new backend
+tests (`test_communications_api.py`, `test_disputes_api.py`), 379 total, ruff clean. Frontend:
+`/communications` (thread: edited-outbound indicator, inbound classification + confidence with
+low-confidence marked, bounce badges, case-level attachments as metadata) and `/disputes` (open
+queue + prepared side-by-side context + prior-thread link; resolve form manager-only via the
+established `/me`+`clerk_role` pattern, staff read-only). Case detail's placeholder Thread
+section now links to the real screen. Ran the `/impeccable polish` command against the two new
+surfaces with real seeded data (screenshots): fixed drift from the established system (facts
+table missing `tabular-nums`/padding, textarea/amount inputs missing a focus state, an invented
+red error color where the rest of the app uses a plain white-border monospace error box, a
+disabled-button check that let an unparseable outcome amount look submittable). No live QBO/Gmail
+sandbox connection on this machine (same gap as ever — see Constraints), so seeded a small
+realistic scenario by hand straight into the real dev tenant's Postgres for both the visual pass
+and the mandatory verifier, then cleaned it up afterward. Dispatched an independent verifier
+sub-agent (per `/verify`) that drove the running app itself as both staff and manager, confirmed
+the manager resolve flow end-to-end (`GET /cases/{id}` → `CONTACTED`, `GET /disputes/{id}` carries
+the resolution), confirmed staff sees no resolve form and a direct staff `resolve-dispute` call
+403s, and ran the two committed e2e specs for real (5 passed). `scripts/checks.sh`'s e2e leg is
+flaky under its default parallel workers — `cases.spec.ts`/`analytics.spec.ts`/`smoke.spec.ts`
+race on shared dev-tenant aggregate counts that `payments.spec.ts`'s own already-existing,
+cleanup-free seeding disturbs, plus the already-documented `next dev` cold-restart flake; a
+`--workers=1` full run and every failing spec run individually are all green. Not this issue's
+files to fix. **PR #135 open, unmerged** (holding per standing instruction — do not merge without
+explicit approval).
