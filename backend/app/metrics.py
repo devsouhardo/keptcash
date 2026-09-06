@@ -23,7 +23,7 @@ so an invoice that is not yet due sits in ``current_cents`` and in no bucket:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -161,15 +161,80 @@ def dso_days(
 
 
 def recovered_cents(payments: list[PaymentRow]) -> int:
-    """Dollars recovered — the product's headline number.
+    """Payments alone are never "recovered": always 0.
 
-    Hardcoded to zero until issue #32 defines attribution.  Summing every
-    payment here would be wrong and flattering: it would credit the AI for money
-    that would have arrived anyway.  The field exists now so the dashboard
-    contract and its consumers are stable; #32 fills it in.
+    Attribution is per case, not per payment — summing payments would credit
+    the AI for money that would have arrived anyway.  The real number is
+    computed once at close by `engine.matching.attributed_recovery_cents`,
+    stored in `collection_cases.recovered_cents`, and handed to
+    `dashboard_metrics(recovered_cents=...)`.  This function survives only for
+    the #10 contract (`tests/test_metrics.py`); drop both together.
     """
 
     return 0
+
+
+def ratio(numerator: int, denominator: int) -> float:
+    """``numerator / denominator`` rounded half-up to three places; 0.0 without a denominator.
+
+    Recovery rate and edit rate are both plain shares, so they share one
+    definition — and the same Decimal path `dso_days` uses, for the same reason.
+    """
+
+    if denominator <= 0:
+        return 0.0
+    share = Decimal(numerator) / Decimal(denominator)
+    return float(share.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP))
+
+
+# Weekly points on the analytics trend lines.
+TREND_WEEKS = 12
+
+
+def week_starts(as_of: date, weeks: int = TREND_WEEKS) -> list[date]:
+    """The Mondays of the ``weeks`` calendar weeks ending with the one containing ``as_of``."""
+
+    this_week = as_of - timedelta(days=as_of.weekday())
+    return [this_week - timedelta(weeks=k) for k in range(weeks - 1, -1, -1)]
+
+
+def dso_trend(
+    history: list[tuple[InvoiceRow, list[PaymentRow]]],
+    *,
+    as_of: date,
+    weeks: int = TREND_WEEKS,
+    period_days: int = DSO_PERIOD_DAYS,
+) -> list[dict[str, Any]]:
+    """DSO as of the end of each of the last ``weeks`` calendar weeks.
+
+    Each invoice comes with the payments matched to it, so the balance at an
+    earlier date is reconstructed by walking back from today's balance:
+    ``balance_at(t) = balance_now + payments received after t``.  Invoices not
+    yet issued at ``t`` do not exist at ``t``.  The last point is as of
+    ``as_of`` itself and therefore equals the dashboard's ``dso_days``.
+
+    # ponytail: credit notes are ignored on the walk back; add them when a
+    # tenant with heavy credit-memo use asks why the trend and QBO disagree.
+    """
+
+    points: list[dict[str, Any]] = []
+    for week_start in week_starts(as_of, weeks):
+        at = min(week_start + timedelta(days=6), as_of)
+        rows = [
+            InvoiceRow(
+                amount_cents=invoice.amount_cents,
+                balance_cents=invoice.balance_cents
+                + sum(p.amount_cents for p in payments if p.received_date > at),
+                issued_date=invoice.issued_date,
+                due_date=invoice.due_date,
+            )
+            for invoice, payments in history
+            if invoice.issued_date <= at
+        ]
+        points.append(
+            {"week_start": week_start.isoformat(), "dso_days": dso_days(rows, at, period_days)}
+        )
+    return points
 
 
 def dashboard_metrics(
@@ -178,15 +243,20 @@ def dashboard_metrics(
     *,
     as_of: date,
     period_days: int = DSO_PERIOD_DAYS,
+    recovered_cents: int = 0,
 ) -> dict[str, Any]:
-    """Compose the full `GET /dashboard` payload from the functions above."""
+    """Compose the full `GET /dashboard` payload from the functions above.
+
+    ``recovered_cents`` is the tenant's stored per-case sum (see the function
+    of that name above for why it is not derived from ``payments``).
+    """
 
     return {
         "total_ar_cents": total_ar_cents(invoices),
         "current_cents": current_cents(invoices, as_of),
         "overdue_cents": overdue_cents(invoices, as_of),
         "aging_buckets": aging_buckets(invoices, as_of),
-        "recovered_cents": recovered_cents(payments),
+        "recovered_cents": recovered_cents,
         "dso_days": dso_days(invoices, as_of, period_days),
         "as_of": as_of.isoformat(),
     }

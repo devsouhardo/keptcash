@@ -17,6 +17,7 @@ place a match is applied; the exact path and the human path both use it.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 from uuid import UUID
 
@@ -52,7 +53,7 @@ def apply_match(
 
     payment = conn.execute(
         """
-        select amount_cents, matched_invoice_id
+        select amount_cents, matched_invoice_id, received_date
         from payments
         where id = %s
         for update
@@ -61,7 +62,7 @@ def apply_match(
     ).fetchone()
     if payment is None:
         raise LookupError(f"payment {payment_id} not found")
-    amount_cents, already = payment
+    amount_cents, already, received_date = payment
     if already is not None:
         raise ValueError(f"payment {payment_id} is already matched")
 
@@ -99,14 +100,74 @@ def apply_match(
 
     if new_balance == 0:
         case = conn.execute(
-            "select id, state from collection_cases where invoice_id = %s", (invoice_id,)
+            "select id, state, tenant_id from collection_cases where invoice_id = %s",
+            (invoice_id,),
         ).fetchone()
         if case is not None:
-            case_id, state = case
+            case_id, state, tenant_id = case
             mark_promise_kept(conn, case_id)
             if state != "CLOSED":
+                recovered = attributed_recovery_cents(
+                    conn, tenant_id, case_id, invoice_id, paid_on=received_date
+                )
+                conn.execute(
+                    "update collection_cases set recovered_cents = %s where id = %s",
+                    (recovered, case_id),
+                )
                 transition(conn, case_id, Event.PAID, actor=actor)
     return new_balance
+
+
+def attributed_recovery_cents(
+    conn: psycopg.Connection[Any],
+    tenant_id: UUID,
+    case_id: UUID,
+    invoice_id: UUID,
+    *,
+    paid_on: date,
+) -> int:
+    """The $ recovered attribution rule (planning pack §3/§4) — conservative by design.
+
+    An invoice's paid amount (the sum of the payments matched to it) counts as
+    recovered when BOTH hold:
+
+    1. the case is closing via the PAID event right now — `apply_match` is the
+       only caller and calls this only for a live case reaching a zero balance.
+       A case a human closed (HUMAN_CLOSE) never gets here;
+    2. at least one AI-drafted outbound email (`communications.draft_body`)
+       was sent by a human (`sent_body` set, `approvals.decision = 'approved'`)
+       strictly BEFORE the payment date. "Before" is the approval click
+       (`approvals.decided_at`), not when the draft was written: a draft still
+       waiting for approval when the money arrived cannot have caused it.
+       Same-day sends do not count either — `payments.received_date` is a QBO
+       date with no time, so ordering within that day is unknowable.
+
+    Everything else — zero-contact cases, sends on/after the payment date,
+    human-closed cases — is 0. Disputed-then-paid follows the same rule.
+    Computed once at close and stored in `collection_cases.recovered_cents`.
+    """
+
+    contacted = conn.execute(
+        """
+        select exists (
+            select 1
+            from communications c
+            join approvals a on a.communication_id = c.id and a.tenant_id = c.tenant_id
+            where c.tenant_id = %s and c.case_id = %s and c.direction = 'outbound'
+              and c.draft_body is not null and c.sent_body is not null
+              and a.decision = 'approved' and a.decided_at < %s
+        )
+        """,
+        (tenant_id, case_id, paid_on),
+    ).fetchone()
+    if contacted is None or not contacted[0]:
+        return 0
+    paid = conn.execute(
+        "select coalesce(sum(amount_cents), 0) from payments"
+        " where tenant_id = %s and matched_invoice_id = %s",
+        (tenant_id, invoice_id),
+    ).fetchone()
+    return int(paid[0]) if paid is not None else 0
 
 
 def _linked_invoice(

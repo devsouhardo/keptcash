@@ -8,6 +8,7 @@ from .connectors.gmail import router as gmail_router
 from .connectors.qbo import router as qbo_router
 from .db import db_ok
 from .metrics import DSO_PERIOD_DAYS, InvoiceRow, dashboard_metrics
+from .routes.analytics import router as analytics_router
 from .routes.cases import router as cases_router
 from .routes.invoices import router as invoices_router
 from .routes.payments import router as payments_router
@@ -22,6 +23,7 @@ app.include_router(webhook_router)
 app.include_router(invoices_router)
 app.include_router(cases_router)
 app.include_router(payments_router)
+app.include_router(analytics_router)
 
 
 @app.get("/healthz")
@@ -65,6 +67,12 @@ def dashboard(user: CurrentUser = Depends(current_user)) -> dict:  # noqa: B008
             """,
             (user.tenant_id, earliest_issued),
         ).fetchall()
+        # Fixed per case at close by the attribution rule (engine/matching.py);
+        # the dashboard only sums what was stored, never re-derives.
+        recovered = conn.execute(
+            "select coalesce(sum(recovered_cents), 0) from collection_cases where tenant_id = %s",
+            (user.tenant_id,),
+        ).fetchone()
 
     invoices = [
         InvoiceRow(
@@ -75,6 +83,6 @@ def dashboard(user: CurrentUser = Depends(current_user)) -> dict:  # noqa: B008
         )
         for amount_cents, balance_cents, issued_date, due_date in rows
     ]
-    # Payments stay unread until issue #32 defines recovery attribution —
-    # `recovered_cents` is a documented zero, so loading them would buy nothing.
-    return dashboard_metrics(invoices, [], as_of=as_of)
+    return dashboard_metrics(
+        invoices, [], as_of=as_of, recovered_cents=int(recovered[0]) if recovered else 0
+    )
