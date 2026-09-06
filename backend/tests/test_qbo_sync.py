@@ -169,6 +169,12 @@ def qbo_sync_fixture(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]
     yield {"tenant_id": tenant_id, "state": state}
 
     with admin_connection() as conn:
+        # A sync audits itself (`qbo_synced`, #36); the row references the tenant.
+        conn.execute("alter table audit_log disable trigger audit_log_append_only")
+        try:
+            conn.execute("delete from audit_log where tenant_id = %s", (tenant_id,))
+        finally:
+            conn.execute("alter table audit_log enable trigger audit_log_append_only")
         conn.execute("delete from jobs where tenant_id = %s", (tenant_id,))
         conn.execute("delete from payments where tenant_id = %s", (tenant_id,))
         conn.execute("delete from credit_notes where tenant_id = %s", (tenant_id,))

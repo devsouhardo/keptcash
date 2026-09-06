@@ -114,6 +114,21 @@ def apply_match(
                     "update collection_cases set recovered_cents = %s where id = %s",
                     (recovered, case_id),
                 )
+                # The one number the product reports; audited so a case history
+                # rebuilt from audit_log alone (#36) carries it.
+                audit(
+                    conn,
+                    actor.type,
+                    actor.id,
+                    "recovery_attributed",
+                    "collection_case",
+                    case_id,
+                    after={
+                        "recovered_cents": recovered,
+                        "payment_id": str(payment_id),
+                        "invoice_id": str(invoice_id),
+                    },
+                )
                 transition(conn, case_id, Event.PAID, actor=actor)
     return new_balance
 

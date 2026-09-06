@@ -14,6 +14,7 @@ import httpx
 import psycopg
 from psycopg.types.json import Jsonb
 
+from ..audit import audit
 from ..queue import Job
 from . import qbo as qbo_connector
 from .qbo import QBORequestError, _decrypt_tokens, qbo_access_token, qbo_api_base_url
@@ -496,7 +497,7 @@ def _run_qbo_sync(conn: psycopg.Connection[Any], job: Job) -> None:
     tenant_id = job.tenant_id
     integration = conn.execute(
         """
-        select last_sync_at
+        select id, last_sync_at
         from integrations
         where tenant_id = %s and provider = 'qbo' and status = 'connected'
         """,
@@ -505,7 +506,7 @@ def _run_qbo_sync(conn: psycopg.Connection[Any], job: Job) -> None:
     if integration is None:
         # A queued job can outlive a disconnect; it is no longer actionable.
         return
-    last_sync_at = integration[0]
+    integration_id, last_sync_at = integration
     if last_sync_at is not None and not isinstance(last_sync_at, datetime):
         raise QBOSyncError("QBO integration has an invalid sync timestamp")
 
@@ -608,14 +609,21 @@ def _run_qbo_sync(conn: psycopg.Connection[Any], job: Job) -> None:
         """,
         (synced_at, tenant_id),
     )
-    _write_sync_health(
+    counts = {
+        "customers": len(customer_rows),
+        "invoices": len(invoices),
+        "payments": len(payments),
+        "credit_notes": len(credit_notes),
+    }
+    _write_sync_health(conn, tenant_id, run_at=synced_at, counts=counts)
+    # sync_health is overwritten each run; the audit row is the durable trace
+    # a case history reconstruction (#36) starts from.
+    audit(
         conn,
-        tenant_id,
-        run_at=synced_at,
-        counts={
-            "customers": len(customer_rows),
-            "invoices": len(invoices),
-            "payments": len(payments),
-            "credit_notes": len(credit_notes),
-        },
+        "system",
+        None,
+        "qbo_synced",
+        "integration",
+        integration_id,
+        after={"synced_at": synced_at.isoformat(), "counts": counts},
     )
