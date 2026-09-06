@@ -36,6 +36,7 @@ def apply_match(
     matched_by: str,
     actor: Actor,
     settle: bool = False,
+    idempotency_key: str | None = None,
 ) -> int:
     """Match `payment_id` to `invoice_id` and run every downstream effect.
 
@@ -44,7 +45,9 @@ def apply_match(
     fact). When the balance reaches zero the case's open promise is kept and
     the case moves PAID → CLOSED. Returns the new balance. Runs inside the
     caller's tenant-scoped transaction; the payment row is locked so two
-    workers cannot apply the same payment twice.
+    workers cannot apply the same payment twice. `idempotency_key` (human
+    path) is recorded on the audit row so a replayed request can be answered
+    from it.
     """
 
     payment = conn.execute(
@@ -90,6 +93,7 @@ def apply_match(
             "matched_by": matched_by,
             "amount_cents": amount_cents,
             "balance_cents": new_balance,
+            "idempotency_key": idempotency_key,
         },
     )
 
