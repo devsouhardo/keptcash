@@ -282,3 +282,23 @@ closed+reopened the PR to force a fresh green run before merging. Neither PR bod
 **PR #117 (`a7de6b0`) and PR #118 (`615b32b`) both merged to `main` on explicit user go-ahead.**
 Worktrees and branches cleaned up.
 Refs: domains/l3-conversation-engine/README.md (updated), PR #117 (merged), PR #118 (merged).
+
+## 2026-09-06 · Cadence scheduler + disputes (#28, #29), parallel Codex xhigh, one real bug found+fixed · #ai
+What: #28 (`run_cadence` — tenant-configurable day-0/7/14/21/30/45 collection cadence, suspend on
+reply/promise/dispute via a DB trigger, day-45 escalates) and #29 (`flag_dispute`/resolve-dispute —
+dispute flag+resolve routes and job handler, side-by-side context prepared for a human, role-gated
+resolve) dispatched in parallel to **Codex `gpt-5.6-luna` at xhigh effort** (per explicit user
+instruction), each in an isolated worktree off latest `main`; their only overlap was the trivial
+shared `worker.py` registration lines. #29's worker produced solid, schema-accurate work but hit a
+local port-5433/Doppler conflict and explicitly punted the final commit/PR step to the coordinator
+rather than fake the missing verification — the coordinator independently reran ruff+pytest (286
+passed, matched), reviewed the diff, and opened **PR #120** itself. #28's worker self-opened **PR
+#121**, but coordinator review caught a real correctness bug its own tests never exercised: every
+email step re-anchors the cadence schedule to whenever the resulting follow-up is actually sent,
+and nothing cancelled the *prior* anchor's still-pending future boundaries — proved this was live
+(not hypothetical) with a new regression test simulating a genuine second send, which showed the
+old anchor's day-30 boundary actually firing post-resend without a fix. Fixed directly on the PR
+branch (reusing the previously-unused `cancelled` status value), pushed as a second commit, full
+suite green (288 passed) with fresh CI, documented in a PR comment.
+**PR #120 and PR #121 are both open and unmerged**, held for explicit human approval.
+Refs: domains/l3-conversation-engine/README.md (updated), PR #120, PR #121.

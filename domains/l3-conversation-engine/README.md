@@ -52,8 +52,14 @@ self-checks (#56 correctly diagnosed two unrelated pre-existing e2e flakes rathe
 #57 correctly skipped e2e for a no-UI/API backend-only change rather than faking a run, noting the
 port conflict with a concurrent workspace). Both independently re-verified by the coordinator
 (file scope, no AI attribution, all CI checks green on GitHub's runners) before merging. Worktrees
-and branches (local + remote) cleaned up after each merge. Next: #28 (collection cadence
-scheduler), now unblocked.
+and branches (local + remote) cleaned up after each merge.
+**#28 and #29 dispatched in parallel to Codex `gpt-5.6-luna` xhigh workers** (per explicit user
+instruction — a change from the Claude Sonnet high-effort workers used for #56/#57). **PR #120**
+(#29, disputes) and **PR #121** (#28, cadence) are both open, unmerged, awaiting explicit approval.
+#29's worker did real work but hit a local environment conflict and punted the final commit/PR step
+to the coordinator rather than fake it. #28's own review surfaced a genuine correctness bug — a
+superseded cadence anchor's stale future boundaries could fire out of order — which the coordinator
+fixed directly on the PR branch with a regression test proving the bug was real (see Timeline).
 
 ## Constraints this loop must respect
 - Golden rule 6 is this loop's whole point: inbound email/attachments are untrusted data, quoted
@@ -89,8 +95,13 @@ scheduler), now unblocked.
   - [x] #56 — **PR #117 merged** (`a7de6b0`). record_promise.
   - [x] #57 — **PR #118 merged** (`615b32b`, rebased + retargeted from
     `feat/27a-record-promise` to `main` after #56 merged). Promise watcher + break-count ladder.
-- [ ] #28 — collection cadence scheduler. Unblocked, next up.
-- [ ] #29 — disputes: flag, queue, resolve.
+- [ ] #28 — **PR #121 open, unmerged**, base `main`. Verified: 5 authorized files, all 4 CI checks
+  green, real observed TDD red. Coordinator found and fixed a real bug (stale cadence-anchor
+  boundaries could fire out of order after a resend) with its own regression test, pushed as a
+  second commit; full suite green after.
+- [ ] #29 — **PR #120 open, unmerged**, base `main`. Verified: 4 authorized files, single clean
+  commit, no AI attribution, ruff+pytest independently rerun (286 passed). Worker hit a local
+  port/Doppler conflict and left the commit+PR step to the coordinator, who did it after review.
 - [ ] #30 — frontend: communications + disputes screens.
 
 ## Evidence & analysis
@@ -231,5 +242,29 @@ coordinator closed and reopened the PR to force a fresh run — all 4 checks gre
 base — before squash-merging (`615b32b`). Worktrees and branches (local + remote) for both #56 and
 #57 cleaned up. Neither PR body included a `Closes #N` keyword, so #56/#57/#27 didn't auto-close on
 merge; the coordinator closed all three manually with summaries. **#27 (promise recording +
-watching) is fully done and merged to `main`.** Next up: #28 (collection cadence scheduler), now
-unblocked.
+watching) is fully done and merged to `main`.**
+2026-09-06 | #28 (cadence scheduler) and #29 (disputes) dispatched in parallel — first time this
+loop has used **Codex `gpt-5.6-luna` at xhigh effort**, per explicit user instruction, each in its
+own fresh top-level worktree off latest `main`; the only overlap between them is the trivial
+`backend/app/worker.py` registration lines, same conflict pattern as past sibling issues, so
+genuinely parallel-safe. Both hit intermittent `dispatch_capability_invalid` heartbeat rejections
+mid-run (an Orca-side quirk, not a real failure — the dispatch stayed live/`dispatched` throughout,
+confirmed via `worker-show`; per the orchestration guide, heartbeat issues alone are never a reason
+to stop a worker).
+**#29** did real, well-grounded work (schema-accurate joins against `purchase_orders`/`contracts`,
+exact `route_reply`-shaped job payload, correct role gates reusing `require_role("manager")` already
+established elsewhere) but hit a local port-5433/Doppler conflict, punted the final commit+PR step
+back to the coordinator instead of faking the missing verification steps, and asked before assuming.
+Coordinator independently reran ruff+pytest (286 passed, matched its report), reviewed the diff,
+then committed and opened **PR #120** itself.
+**#28** self-committed and opened **PR #121** directly. Coordinator's independent review caught a
+real correctness bug the worker's own tests never exercised: every email step re-anchors the
+cadence schedule to whenever the resulting follow-up is actually sent, but nothing cancelled the
+*prior* anchor's still-un-fired future boundaries — so a stale day-30 `manager_flag` (say) could
+become due at/before the new anchor's schedule and fire out of order alongside it. Proved this
+wasn't hypothetical by writing a regression test simulating a real second send: without a fix, the
+old anchor's day-30 boundary had actually **executed** post-resend. Fixed by cancelling a case's
+other open `collection_actions` rows whenever a genuinely new anchor is detected (reusing the
+`cancelled` status value, previously defined but unused), pushed as a second commit to the same PR,
+full suite green (288 passed) with fresh CI, documented as a PR comment for transparency. Both
+**PR #120 and PR #121 open, unmerged**, held for explicit human approval as usual.
