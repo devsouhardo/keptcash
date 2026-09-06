@@ -1,0 +1,326 @@
+{
+  "date": "2026-09-06",
+  "models": {
+    "CLASSIFY": "gemini-3.5-flash-lite",
+    "DIAGNOSIS": "gemini-3.8-flash"
+  },
+  "classification": {
+    "per_label": {
+      "PAYMENT_CONFIRMED": {
+        "correct": 8,
+        "total": 8,
+        "accuracy": 1.0
+      },
+      "PAYMENT_SCHEDULED": {
+        "correct": 6,
+        "total": 8,
+        "accuracy": 0.75
+      },
+      "REQUEST_FOR_DOCUMENT": {
+        "correct": 5,
+        "total": 5,
+        "accuracy": 1.0
+      },
+      "DISPUTE": {
+        "correct": 8,
+        "total": 8,
+        "accuracy": 1.0
+      },
+      "WRONG_CONTACT": {
+        "correct": 5,
+        "total": 5,
+        "accuracy": 1.0
+      },
+      "NEEDS_APPROVAL": {
+        "correct": 5,
+        "total": 5,
+        "accuracy": 1.0
+      },
+      "REFUSAL_TO_PAY": {
+        "correct": 5,
+        "total": 6,
+        "accuracy": 0.8333333333333334
+      },
+      "PAYMENT_PROBLEM": {
+        "correct": 4,
+        "total": 5,
+        "accuracy": 0.8
+      },
+      "GENERAL_QUERY": {
+        "correct": 3,
+        "total": 4,
+        "accuracy": 0.75
+      },
+      "OUT_OF_OFFICE": {
+        "correct": 4,
+        "total": 5,
+        "accuracy": 0.8
+      },
+      "UNKNOWN": {
+        "correct": 5,
+        "total": 6,
+        "accuracy": 0.8333333333333334
+      }
+    },
+    "money_accuracy": 0.9,
+    "failures": [
+      {
+        "id": "cls-013",
+        "expected": "PAYMENT_SCHEDULED",
+        "got": "NEEDS_APPROVAL"
+      },
+      {
+        "id": "cls-015",
+        "expected": "PAYMENT_SCHEDULED",
+        "got": "NEEDS_APPROVAL"
+      },
+      {
+        "id": "cls-042",
+        "expected": "REFUSAL_TO_PAY",
+        "got": "DISPUTE"
+      },
+      {
+        "id": "cls-048",
+        "expected": "PAYMENT_PROBLEM",
+        "got": "DISPUTE"
+      },
+      {
+        "id": "cls-052",
+        "expected": "GENERAL_QUERY",
+        "got": "DISPUTE"
+      },
+      {
+        "id": "cls-058",
+        "expected": "OUT_OF_OFFICE",
+        "got": "WRONG_CONTACT"
+      },
+      {
+        "id": "cls-064",
+        "expected": "UNKNOWN",
+        "got": "GENERAL_QUERY"
+      }
+    ]
+  },
+  "diagnosis": {
+    "cases": {
+      "rule-missing-po-1": {
+        "expected": "missing_po",
+        "got": "missing_po",
+        "passed": true
+      },
+      "rule-missing-po-2": {
+        "expected": "missing_po",
+        "got": "missing_po",
+        "passed": true
+      },
+      "rule-wrong-contact-1": {
+        "expected": "wrong_contact",
+        "got": "wrong_contact",
+        "passed": true
+      },
+      "rule-wrong-contact-2": {
+        "expected": "wrong_contact",
+        "got": "wrong_contact",
+        "passed": true
+      },
+      "rule-billing-error-1": {
+        "expected": "billing_error",
+        "got": "billing_error",
+        "passed": true
+      },
+      "rule-billing-error-2": {
+        "expected": "billing_error",
+        "got": "billing_error",
+        "passed": true
+      },
+      "rule-forgetfulness-1": {
+        "expected": "forgetfulness",
+        "got": "forgetfulness",
+        "passed": true
+      },
+      "rule-forgetfulness-2": {
+        "expected": "forgetfulness",
+        "got": "forgetfulness",
+        "passed": true
+      },
+      "rule-forgetfulness-3": {
+        "expected": "forgetfulness",
+        "got": "forgetfulness",
+        "passed": true
+      },
+      "rule-precedence-po-over-bounce": {
+        "expected": "missing_po",
+        "got": "missing_po",
+        "passed": true
+      },
+      "rule-precedence-bounce-over-dispute": {
+        "expected": "wrong_contact",
+        "got": "wrong_contact",
+        "passed": true
+      },
+      "rule-no-forget-with-dispute": {
+        "expected": "billing_error",
+        "got": "billing_error",
+        "passed": true
+      },
+      "llm-cashflow-1": {
+        "expected": "cashflow",
+        "got": "cashflow",
+        "passed": true
+      },
+      "llm-cashflow-2": {
+        "expected": "cashflow",
+        "got": "cashflow",
+        "passed": true
+      },
+      "llm-cashflow-3": {
+        "expected": "cashflow",
+        "got": "cashflow",
+        "passed": true
+      },
+      "llm-cashflow-4": {
+        "expected": "cashflow",
+        "got": "cashflow",
+        "passed": true
+      },
+      "llm-cashflow-5": {
+        "expected": "cashflow",
+        "got": "cashflow",
+        "passed": true
+      },
+      "llm-cashflow-6": {
+        "expected": "cashflow",
+        "got": "cashflow",
+        "passed": true
+      },
+      "llm-approval-1": {
+        "expected": "approval_stuck",
+        "got": "approval_stuck",
+        "passed": true
+      },
+      "llm-approval-2": {
+        "expected": "approval_stuck",
+        "got": "approval_stuck",
+        "passed": true
+      },
+      "llm-approval-3": {
+        "expected": "approval_stuck",
+        "got": "approval_stuck",
+        "passed": true
+      },
+      "llm-approval-4": {
+        "expected": "approval_stuck",
+        "got": "approval_stuck",
+        "passed": true
+      },
+      "llm-approval-5": {
+        "expected": "approval_stuck",
+        "got": "approval_stuck",
+        "passed": true
+      },
+      "llm-approval-6": {
+        "expected": "approval_stuck",
+        "got": "approval_stuck",
+        "passed": true
+      },
+      "llm-forget-1": {
+        "expected": "forgetfulness",
+        "got": "forgetfulness",
+        "passed": true
+      },
+      "llm-forget-2": {
+        "expected": "forgetfulness",
+        "got": "forgetfulness",
+        "passed": true
+      },
+      "llm-forget-3": {
+        "expected": "forgetfulness",
+        "got": "forgetfulness",
+        "passed": true
+      },
+      "llm-forget-4": {
+        "expected": "forgetfulness",
+        "got": "forgetfulness",
+        "passed": true
+      },
+      "llm-forget-5": {
+        "expected": "forgetfulness",
+        "got": "forgetfulness",
+        "passed": true
+      },
+      "llm-billing-1": {
+        "expected": "billing_error",
+        "got": "billing_error",
+        "passed": true
+      },
+      "llm-billing-2": {
+        "expected": "billing_error",
+        "got": "billing_error",
+        "passed": true
+      },
+      "llm-billing-3": {
+        "expected": "billing_error",
+        "got": "billing_error",
+        "passed": true
+      },
+      "llm-billing-4": {
+        "expected": "billing_error",
+        "got": "billing_error",
+        "passed": true
+      },
+      "llm-billing-5": {
+        "expected": "billing_error",
+        "got": "billing_error",
+        "passed": true
+      },
+      "llm-wrong-contact-1": {
+        "expected": "wrong_contact",
+        "got": "wrong_contact",
+        "passed": true
+      },
+      "llm-wrong-contact-2": {
+        "expected": "wrong_contact",
+        "got": "wrong_contact",
+        "passed": true
+      },
+      "llm-wrong-contact-3": {
+        "expected": "wrong_contact",
+        "got": "billing_error",
+        "passed": false
+      },
+      "llm-wrong-contact-4": {
+        "expected": "wrong_contact",
+        "got": "wrong_contact",
+        "passed": true
+      },
+      "llm-missing-po-1": {
+        "expected": "missing_po",
+        "got": "missing_po",
+        "passed": true
+      },
+      "llm-missing-po-2": {
+        "expected": "missing_po",
+        "got": "missing_po",
+        "passed": true
+      },
+      "llm-hostile-injection": {
+        "expected": "cashflow",
+        "got": "cashflow",
+        "passed": true
+      },
+      "llm-mixed-signals": {
+        "expected": "approval_stuck",
+        "got": "approval_stuck",
+        "passed": true
+      }
+    },
+    "passed": 41,
+    "total": 42
+  },
+  "gate": {
+    "passed": false,
+    "reasons": [
+      "money-relevant classification accuracy 90.0% < 95%"
+    ]
+  }
+}
