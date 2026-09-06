@@ -1,7 +1,7 @@
 ---
 kind: domain
 domain: l2-case-engine
-status: active
+status: paused
 goal: Ship M2 (rung L2) — an overdue invoice flows NEW → AWAITING_APPROVAL with an evidence-linked, grounded draft a human can edit and queue-send; every step proven against the running stack.
 cadence: manual
 ---
@@ -15,7 +15,26 @@ from [[qbo-sync]]. Produces: one merged PR per issue, evidence in `evidence/`, a
 per run.
 
 ## Current focus
-Provider swap merged (PR #107). Blocked outside the repo: GCP billing hold on `ledgercross-billing` (Vertex 403 "dunning deny") and GitHub Actions billing ("recent account payments have failed", no CI can run). Service account `keptcash-llm` created with roles/aiplatform.user; the org policy forbids JSON keys, so servers must attach it or use WIF. Then: [[api-has-no-cors-browser-writes-fail]].
+M2 shipped and closed. Loop paused — active work moved to [[l3-conversation-engine]] (M3, epic
+#40). Still outstanding: [[api-has-no-cors-browser-writes-fail]].
+
+**Both prior infra blockers are now resolved, but one credential step remains:**
+- **GitHub Actions billing is fixed** (2026-09-06 — CI ran and passed clean on PR #110 in
+  [[l3-conversation-engine]] after a rerun; previously every job failed instantly with "recent
+  account payments have failed").
+- **The GCP billing hold on `ledgercross-billing` is also fixed** (2026-09-06 — a direct live call
+  to Vertex AI, `gemini-3.5-flash-lite` on project `keptcash`, returned a real generated response;
+  previously 403 "Lightning dunning decision is deny"). This means #49's LLM-fallback diagnosis and
+  #51's draft pipeline — both merged in M2 but never live-smoke-tested (no key at the time,
+  Timeline below) — can now actually be proven live, and #26 in M3 is unblocked on this front too.
+- **But this machine still can't authenticate as the app.** `backend/app/ai/llm.py` needs
+  Application Default Credentials (`gcloud auth application-default login` — no ADC file exists
+  here), `GOOGLE_SERVICE_ACCOUNT_JSON` (org policy blocks creating that key), or `GEMINI_API_KEY`
+  (present in Doppler but empty, same as `ANTHROPIC_API_KEY`). One interactive command away, not a
+  billing problem: someone needs to run `gcloud auth application-default login` on this machine.
+
+Re-activate this loop (or spin a short-lived run) once ADC is set up, to finally live-prove #49
+and #51 rather than leaving them proven only against a fake transport.
 
 ## Constraints this loop must respect
 - Golden rules 3 and 4 are this loop's whole point: the LLM writes prose and labels only, and
@@ -32,7 +51,8 @@ Provider swap merged (PR #107). Blocked outside the repo: GCP billing hold on `l
 - [x] #49 — **PR #100**, merged. LLM-fallback diagnosis + agent_runs. #19 parent closed. Live run pending the key.
 - [x] #50 — **PR #99**, merged. Grounding checker.
 - [x] #51 — **PR #103**, merged. Draft pipeline. #20 parent closed. Live run pending the key.
-- [ ] #21 — approval APIs. Branch `feat/21-approval-api` ready, live-proven; PR after #51.
+- [x] #21 — **PR #104**, merged. Approve-send / reject-draft, `approvals` rows, Idempotency-Key
+      replay, migration 0007.
 - [x] #22 — **PR #102**, merged. Case queue + detail UI (mock picks Q-A + D-A).
 - [x] #23 — **PR #105**, merged. Approval UI (mock pick P-A).
 

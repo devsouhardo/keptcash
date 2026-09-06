@@ -191,3 +191,40 @@ contract, same tests (206 green on a fake Vertex transport), model defaults gemi
 gemini-3.5-flash-lite, Doppler + `.env.example` + SETUP + planning pack updated, Anthropic dependency
 removed. Live smoke blocked by a billing hold on the GCP billing account, not by code.
 Refs: domains/l2-case-engine/README.md (updated).
+
+## 2026-09-06 · l3-conversation-engine loop created + first run · #ops #engine
+What: new loop for M3 (epic #40: send, classify, promises), successor to the now-closed
+[[l2-case-engine]]. First run: dispatched #52 (Gmail send handler + throttle, part 1 of tracking
+parent #24) to a Claude Sonnet high-effort worker via `/orchestration` in worktree
+`issue-52-gmail-send`; #53 and #25 queued to follow sequentially. Result pending.
+Refs: domains/l3-conversation-engine/README.md (new).
+
+## 2026-09-06 · GitHub Actions billing fixed; #24 (#52+#53) and #25 shipped and merged · #backend #integrations #infra
+What: M3's Gmail plumbing landed — three Claude Sonnet high-effort `/orchestration` workers, one
+per (sub-)issue, each independently reran and reviewed by the coordinator before merging. #52
+(PR #110): `send_email` handler, hard billing-contact guard, audit-log-counted per-domain
+throttle. #53 (PR #111): `scan_bounces`, DSN-to-send matching, `contacts.bounced_at` +
+`transition(ESCALATE)`, migration `0008` — closes #24. #25 (PR #112): `gmail_poll` reply
+ingestion, HTML-safe text extraction, attachment rows, enqueues `classify_reply` for #26. All
+three: TDD red→green, live-proven against the real dev-local Postgres (not just fixtures), CI
+green. While checking #52's CI, found the account-level **GitHub Actions billing block is
+resolved** (previously every job failed instantly; a rerun on PR #110 went fully green). Found
+and filed a real gap: QBO sync never populates `contacts`, so no case can pass any contact-based
+logic on real synced data — [[contacts-table-never-populated]]. Next up, #26, needs a live LLM
+call and is still blocked by the separate GCP billing hold on Vertex AI.
+Refs: domains/l3-conversation-engine/README.md (updated), domains/l2-case-engine/README.md (updated),
+signals/contacts-table-never-populated.md (new), PRs #110, #111, #112.
+
+## 2026-09-06 · #113 shipped — QBO customer email now syncs into `contacts`; GCP billing hold also resolved · #backend #integrations #infra
+What: filed and dispatched #113 to a Claude Sonnet high-effort `/orchestration` worker;
+`qbo_sync.py`'s `_upsert_contact` now writes a billing `contacts` row from QBO's
+`PrimaryEmailAddr` (unique constraint, migration `0009`, never clears a real `bounced_at`),
+closing [[contacts-table-never-populated]] — live-proven against the real dev-local Postgres, CI
+green, PR #114 merged after independent verification. Separately: confirmed the GCP billing hold
+on `ledgercross-billing` blocking live Vertex AI calls is **also** resolved (direct live call to
+`gemini-3.5-flash-lite` succeeded) — mirrors the GitHub Actions surprise from earlier this
+session. The remaining gap is credential setup, not billing: this machine has no Application
+Default Credentials, so `backend/app/ai/llm.py` still can't authenticate locally until someone
+runs `gcloud auth application-default login`.
+Refs: domains/qbo-sync/README.md (updated), domains/l2-case-engine/README.md (updated),
+signals/contacts-table-never-populated.md (resolved), PR #114.

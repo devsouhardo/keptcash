@@ -17,10 +17,17 @@ loop's #45 backlog line is handed off here. This loop exists because the QBO sur
 the rest of the backend does not: **its bugs are only reachable through real API calls.**
 
 ## Current focus
-#8 is complete — #44 and #45 both merged, parent closed. Next: the matcher (#31), which consumes
-the `payments.payload` linkage #45 mirrors.
+#8 is complete — #44 and #45 both merged, parent closed. **#113 shipped** (PR #114, merged) —
+found by [[l3-conversation-engine]] while building #52/#53/#25: QBO customer sync never wrote
+`contacts`, so no case could pass any contact-based logic (send guard, bounce matching, reply
+threading) on real synced data. Next: the matcher (#31), which consumes the `payments.payload`
+linkage #45 mirrors.
 
 ## Backlog
+- [x] #113 — **PR #114**, merged (`dd88c5c`). Syncs QBO `Customer.PrimaryEmailAddr` into
+      `contacts` (`is_billing = true`) via `_upsert_contact`, unique constraint (migration
+      `0009_contact_unique.sql`) so resync doesn't duplicate rows, never clears a real
+      `bounced_at` set by [[l3-conversation-engine]]'s #53. See [[contacts-table-never-populated]].
 - [x] #45 — **done**, PR #79 merged (2d46ad8): 16 payments + 1 credit note landed live, 0 matched,
       all 16 carrying `LinkedTxn`. Original scope below.
 - [ ] ~~#45~~ — Payments + CreditMemos delta sync (upsert by `(tenant_id, qbo_id)`, mirror only);
@@ -63,3 +70,14 @@ CI job so an e2e type error fails a PR — `ci.yml` never typechecked `e2e/` and
 on push-to-main, which is how #77 landed red; wired `APP_ENCRYPTION_KEY` into Actions as a fresh
 key; and reconciled `docs/schema.sql` with migration 0005's `payments.payload`. Gate proven by
 injecting a deliberate TS2322 and watching it fail.
+2026-09-06 | #113 shipped — `_upsert_contact` reads QBO's `Customer.PrimaryEmailAddr`, writes a
+`contacts` row (`is_billing = true`) on an `ON CONFLICT (tenant_id, customer_id, email) DO UPDATE`
+that only ever refreshes `name` — `bounced_at` stays untouched across resync (proven directly: a
+fixture bounce set by #53's logic survives a second sync in the same test). No email on the QBO
+row → no row written, no placeholder invented. Migration `0009_contact_unique.sql` (re-verified
+as the real next number — `0008` had landed in [[l3-conversation-engine]]'s #53 since this issue
+was filed). 3 new tests, full suite 229 passed/1 skipped, ruff clean, live round-trip against the
+real dev-local Postgres (`evidence/issue-113-contacts-sync-roundtrip.txt`) — no live Intuit
+sandbox reconnection needed, matching the issue's acceptance criteria. Dispatched via
+`/orchestration` (Claude Sonnet, high effort), independently reran by the coordinator before
+merging. PR #114 (`dd88c5c`), CI green. Closes the gap [[contacts-table-never-populated]] filed.

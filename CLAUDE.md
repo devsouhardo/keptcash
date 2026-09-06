@@ -23,4 +23,5 @@ with it; durable KB knowledge goes in a domain's README or a `signal` until that
   work** (`## YYYY-MM-DD · title · #tags` + `What:`/`Refs:`). Detail → each artifact's `## Timeline`.
 
 Kinds (now): signal.
-Domains (now): foundation-chain, frontend-auth, l1-screens, qbo-sync, l2-case-engine.
+Domains (now): foundation-chain, frontend-auth, l1-screens, qbo-sync, l2-case-engine,
+l3-conversation-engine.
