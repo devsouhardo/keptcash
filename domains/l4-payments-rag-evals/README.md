@@ -43,19 +43,21 @@ land: #64 (needs #32), #62 (needs #60 + #61), #67 (needs #66), #36 (needs #32), 
   - [x] #58 — **PR #119 merged** (`6e5f118`). Exact auto-match + case close.
   - [x] #59 — **PR #122 merged** (`bec61ab`). Unmatched queue API + manual match.
 - [x] #32 — **PR #123 merged** (`0c57399`). $ recovered attribution + `GET /analytics`.
-- [ ] #33 (tracking parent) — split below.
+- [x] #33 (tracking parent, closed) — split below.
   - [x] #60 — **PR #128 merged** (`bef7680`). pgai vectorizer, vendored SQL install, no image swap.
   - [x] #61 — **PR #125 merged** (`7782ef3`). Text extraction + contract/PO rows + backfill.
-  - [ ] #62 — hybrid retrieval. Next after #64.
-- [ ] #34 (tracking parent) — split below.
+  - [x] #62 — **PR #130 merged** (`9a49d90`). Hybrid retrieval, query embedded in Python (no `ai.embed`), evidence wiring into diagnosis + disputes.
+- [x] #34 (tracking parent, closed) — split below.
   - [x] #63 — **PR #124 merged** (`bc314b5`). Payments screen.
-  - [ ] #64 — analytics screen. In flight (sequential from here on, per user).
+  - [x] #64 — **PR #129 merged** (`a0a3298`). Analytics screen, div bars, layered e2e.
   - [x] #65 — **PR #127 merged** (`7333e13`). Audit screen + agent activity tab (+ `GET /agent-runs`).
-- [ ] #35 (tracking parent) — split below.
+- [x] #35 (tracking parent, closed) — split below.
   - [x] #66 — **PR #126 merged** (`568f225`). Eval runner + golden sets; live money gate RED at 90% (27/30), baseline committed as produced.
-  - [ ] #67 — injection suite + CI job.
-- [ ] #36 — reconstruction test from `audit_log` + `agent_runs`. Wave 2.
-- [ ] #37 — §17 acceptance e2e against real QBO sandbox + Gmail. Last.
+  - [x] #67 — **PR #131 merged** (`d380220`). 30-case injection suite, `evals` CI job (paths-filtered, neutral-skips without `GCP_SA_KEY`; needed `pull-requests: read` for the filter). Live: 8/30 red, no state/money action fires.
+- [x] #36 — **PR #134 merged** (`ef01060`). Two instrumentation gaps fixed: `qbo_synced` and `recovery_attributed` audit rows.
+- [ ] #37 — §17 acceptance e2e. In flight. **Live proof blocked**: `integrations` is empty on this machine (no QBO, no Gmail connection) and Doppler has no `E2E_GMAIL_TEST_REFRESH_TOKEN` / `E2E_QBO_REFRESH_TOKEN`; needs human OAuth consents.
+- [ ] #132 — classifier prompt: money gate 90% + forged payment notices labelled PAYMENT_CONFIRMED (filed from #66/#67 live runs).
+- [ ] #133 — grounding checker accepts wrong-currency amounts (filed from #67, three strict xfails).
 - [ ] #41 epic — closes when every line above is checked.
 
 ## Evidence & analysis
@@ -83,3 +85,11 @@ until a human sets it; `tests/test_dev_db_isolation.py` errors at collection whe
 runner's live money gate is red (schedule-vs-approval and refusal-vs-dispute confusions) and is
 reported, not patched. Shared dev DB migrated through 0012 and the vectorizer container started.
 User switched the loop to strictly one issue at a time: #64 → #62 → #67 → #36 → #37.
+2026-09-07 | sequential run — #64 (PR #129), #62 (PR #130), #67 (PR #131), #36 (PR #134) merged
+one at a time; parents #33, #34, #35 closed. #67's evals job first failed in CI because
+`dorny/paths-filter` needs `pull-requests: read`; fixed on the branch. #36 needed two audit
+additions (qbo sync, recovery attribution) and its deliberate-break experiment fails naming the
+missing step. Filed #132 (classifier prompt) and #133 (grounding currency) from the red live
+evals. #37 dispatched; its live run is blocked on QBO + Gmail sandbox connections that only a
+human can create. Two more rate-limit cutoffs (session limit) hit workers mid-task; resumed or
+relaunched with no lost work.
