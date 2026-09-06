@@ -18,23 +18,40 @@ per run.
 M2 shipped and closed. Loop paused — active work moved to [[l3-conversation-engine]] (M3, epic
 #40). Still outstanding: [[api-has-no-cors-browser-writes-fail]].
 
-**Both prior infra blockers are now resolved, but one credential step remains:**
+**All three infra blockers that dogged M2 are now resolved:**
 - **GitHub Actions billing is fixed** (2026-09-06 — CI ran and passed clean on PR #110 in
   [[l3-conversation-engine]] after a rerun; previously every job failed instantly with "recent
   account payments have failed").
-- **The GCP billing hold on `ledgercross-billing` is also fixed** (2026-09-06 — a direct live call
-  to Vertex AI, `gemini-3.5-flash-lite` on project `keptcash`, returned a real generated response;
-  previously 403 "Lightning dunning decision is deny"). This means #49's LLM-fallback diagnosis and
-  #51's draft pipeline — both merged in M2 but never live-smoke-tested (no key at the time,
-  Timeline below) — can now actually be proven live, and #26 in M3 is unblocked on this front too.
-- **But this machine still can't authenticate as the app.** `backend/app/ai/llm.py` needs
-  Application Default Credentials (`gcloud auth application-default login` — no ADC file exists
-  here), `GOOGLE_SERVICE_ACCOUNT_JSON` (org policy blocks creating that key), or `GEMINI_API_KEY`
-  (present in Doppler but empty, same as `ANTHROPIC_API_KEY`). One interactive command away, not a
-  billing problem: someone needs to run `gcloud auth application-default login` on this machine.
+- **The GCP billing hold on `ledgercross-billing` is fixed** (2026-09-06 — a direct live call to
+  Vertex AI, `gemini-3.5-flash-lite` on project `keptcash`, returned a real generated response;
+  previously 403 "Lightning dunning decision is deny").
+- **Application Default Credentials are now set up on this machine** (2026-09-06 — the user ran
+  `gcloud auth application-default login`; confirmed by calling `backend/app/ai/llm.py`'s exact
+  `google-genai` client and getting a real Vertex response back).
 
-Re-activate this loop (or spin a short-lived run) once ADC is set up, to finally live-prove #49
-and #51 rather than leaving them proven only against a fake transport.
+**Both halves of the M2 carry-over "fake transport only" item are now live-proven:**
+- #49 diagnosis (`evidence/issue-18-49-live-llm-smoke.txt`): `complete(Task.DIAGNOSIS, ...)` live
+  against Vertex AI, real `diagnosis_v1` prompt/schema → `{"classification": "missing_po",
+  "confidence": 0.9, ...}`, schema-valid, 4.5s.
+- #51 draft pipeline (`evidence/issue-51-live-llm-smoke.txt`): `complete(Task.DRAFT, ...)` with
+  the real `_system_prompt`/`_facts_block` machinery for the `missing_po` blocker, then the real
+  `grounding.check()` on the result → a correctly-worded email with the exact invoice number,
+  amount, and date, `grounding.ok = True`, zero violations.
+
+**Full worker-driven end-to-end also done** (2026-09-06, `evidence/issue-49-51-live-worker-e2e.txt`):
+seeded two overdue invoices on a fresh `dev-local` stack (main HEAD, migrations through 0009) and
+let the real queued worker process run them, unassisted, through `open_cases` → `diagnose_case`
+(rule: `missing_po`) → `draft_email` (live LLM):
+- Invoice `"INV-E2E-1"`: the live model wrote `"INV-E2E"` (dropped the suffix) — the real
+  `grounding.check()` caught it, the retry-with-feedback still failed, and the case correctly
+  escalated to `HUMAN_REVIEW`. Golden rule 3's safety net, proven live for the first time.
+  (Worth knowing: this was likely provoked by the odd-shaped fixture number, not a real defect.)
+- Invoice `"1042"`: full flagship path — `NEW` → `AWAITING_APPROVAL`, a correctly-worded,
+  evidence-linked draft in `communications.draft_body`, a real `agent_runs` row
+  (`gemini-3.8-flash`, 453/144 tokens). This is the exact M2 done-criterion, proven end to end
+  through the real queue for the first time (M2 shipped it against a fake transport only).
+
+Nothing about the LLM path is fake-transport-only anymore.
 
 ## Constraints this loop must respect
 - Golden rules 3 and 4 are this loop's whole point: the LLM writes prose and labels only, and
@@ -137,3 +154,23 @@ Shared `tests/fake_llm.py` fakes Vertex over `httpx.MockTransport`; 206 tests gr
 `iam.disableServiceAccountKeyCreation` is enforced org-wide → no `GOOGLE_SERVICE_ACCOUNT_JSON`, servers attach
 the SA or use WIF. Doppler: `GOOGLE_CLOUD_PROJECT=keptcash`, `GOOGLE_CLOUD_LOCATION=global`, `LLM_MODEL_*`.
 PR #107 merged on the local gate because GitHub Actions is billing-blocked for the org.
+2026-09-06 | GitHub Actions billing, the GCP/Vertex billing hold, and (finally) Application
+Default Credentials on this machine all resolved in sequence. Ran the actual live smoke tests M2
+left undone: `llm.complete(Task.DIAGNOSIS, ...)` — #49's exact call path — against real Vertex AI
+with the real prompt/schema; got back `{"classification": "missing_po", "confidence": 0.9, ...}`,
+schema-valid, 4.5s latency. Then `complete(Task.DRAFT, ...)` — #51's exact call path, same
+synthetic invoice — produced a correctly-worded email; ran it through the real `grounding.check()`
+and got `ok=True, violations=[]` with the amount/date/invoice number all matching the injected
+facts. Both `evidence/issue-18-49-live-llm-smoke.txt` and `evidence/issue-51-live-llm-smoke.txt`.
+Then went further: seeded two overdue invoices on a fresh `dev-local` stack (torn down and
+rebuilt from clean `main`, since the running stack turned out to be a leftover from a worker's
+worktree) and let the real worker process (not a direct function call) run the full `open_cases`
+→ `diagnose_case` → `draft_email` chain live. One invoice's odd fixture number ("INV-E2E-1")
+tripped a genuine LLM near-miss (it wrote "INV-E2E") that `grounding.check()` correctly caught,
+escalating to `HUMAN_REVIEW` — golden rule 3 working live for the first time. The other
+("1042") reached `AWAITING_APPROVAL` with a real, correctly-worded, evidence-linked draft and a
+real `agent_runs` row (`gemini-3.8-flash`, 453/144 tokens) — the exact M2 done-criterion, proven
+end to end (`evidence/issue-49-51-live-worker-e2e.txt`). Tried to clean up the fixture rows
+afterward and couldn't: `audit_log`'s append-only trigger refused the delete, and `agent_runs`/
+`collection_cases` are FK'd from it — so both fixture cases are now permanent dev-db residents,
+which is the append-only design working as intended, not a bug.

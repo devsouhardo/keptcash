@@ -19,12 +19,12 @@ from foundation-chain (#9, closed). Produces: one merged PR per (sub-)issue, evi
 
 ## Current focus
 **#24 and #25 both closed** — #52 (PR #110, `e4e964a`), #53 (PR #111, `3e753b5`), #25 (PR #112,
-`e392c42`) all merged, CI green throughout (GitHub Actions billing confirmed fixed). M3's Gmail
-send/bounce/reply plumbing is done. Next: #26 (reply classification) — its parent is a tracking
-issue split into #54/#55, and unlike #52/#53/#25 it needs a **live LLM call**, which is still
-blocked by the GCP billing hold on `ledgercross-billing` (see [[l2-case-engine]]). Not yet
-dispatched — worth checking whether that hold has cleared before starting it, same way GitHub
-Actions turned out to be fixed this session.
+`e392c42`) all merged, CI green throughout. M3's Gmail send/bounce/reply plumbing is done, and the
+[[contacts-table-never-populated]] gap it surfaced is fixed too (#113, PR #114, in [[qbo-sync]]).
+**#26 (reply classification) is now fully unblocked**: GitHub Actions billing, the GCP/Vertex
+billing hold, and (as of 2026-09-06) Application Default Credentials on this machine are all
+resolved — a real live call through `backend/app/ai/llm.py`'s exact client returned a genuine
+Gemini response. Next: dispatch #26, split into #54/#55 same as #24 was.
 
 ## Constraints this loop must respect
 - Golden rule 6 is this loop's whole point: inbound email/attachments are untrusted data, quoted
