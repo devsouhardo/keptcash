@@ -11,6 +11,7 @@ from uuid import UUID
 
 import psycopg
 
+from .ai.classify import classify_reply
 from .connectors.gmail_bounce import scan_bounces
 from .connectors.gmail_replies import gmail_poll
 from .connectors.gmail_send import send_email
@@ -33,6 +34,7 @@ HANDLERS: dict[str, Handler] = {
     "send_email": send_email,
     "scan_bounces": scan_bounces,
     "gmail_poll": gmail_poll,
+    "classify_reply": classify_reply,
 }
 RECURRING: dict[str, timedelta] = {
     "qbo_sync": timedelta(minutes=5),
