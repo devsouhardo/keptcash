@@ -1,5 +1,5 @@
 # Local infra only (app processes run via scripts/dev-local.sh).
-# pgvector/pgvector is multi-arch (amd64 + arm64) — works on Apple silicon natively.
+# Both images are multi-arch (amd64 + arm64) — native on Apple silicon.
 services:
   db:
     image: pgvector/pgvector:pg16
@@ -17,6 +17,24 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
+  # pgai vectorizer worker: chunks + embeds `documents.content` into
+  # `document_chunks` (vectorizer declared in backend/migrations/0012_pgai.sql,
+  # which also vendors pgai's `ai` schema, so no pgai-flavoured Postgres image
+  # is needed). Pin the tag to the vendored pgai version. Embeddings are the
+  # one OpenAI call in the app (the LLM is Gemini on Vertex); pass the key with
+  # `doppler run -- docker compose up -d`. Without a key the worker idles and
+  # logs errors per queued document; nothing else breaks.
+  vectorizer:
+    image: timescale/pgai-vectorizer-worker:v0.12.1
+    environment:
+      PGAI_VECTORIZER_WORKER_DB_URL: postgres://app:app@db:5432/keptcash
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    command: ["--poll-interval", "5s"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   dbdata:

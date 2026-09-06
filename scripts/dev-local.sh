@@ -10,13 +10,13 @@
 #   scripts/dev-local.sh down          # stop the dev servers (leaves Postgres running)
 #   scripts/dev-local.sh down --all    # also stop Postgres
 #   scripts/dev-local.sh status        # window list + port check
-#   scripts/dev-local.sh logs <name>   # tail a window (api | web | worker)
+#   scripts/dev-local.sh logs <name>   # tail a window (api | web | worker | vectorizer)
 #   scripts/dev-local.sh restart <name>
 #   scripts/dev-local.sh attach        # attach to the tmux session
 #   scripts/dev-local.sh db-reset      # DESTROYS local db volume; migrations re-apply on next 'up'
 #   scripts/dev-local.sh seed          # seed the Clerk dev org + local users (idempotent; e2e needs it)
 #
-# Services: db (Postgres+pgvector, :5433) -> api (FastAPI, :8000) -> web (Next.js, :3000) + worker
+# Services: db (Postgres+pgvector, :5433) + vectorizer (pgai worker, docker) -> api (FastAPI, :8000) -> web (Next.js, :3000) + worker
 #
 set -euo pipefail
 
@@ -66,9 +66,11 @@ preflight() {
 
 ensure_infra() {
   if ! port_up "$DB_PORT"; then
-    info "starting Postgres (docker compose db)..."
-    ( cd "$ROOT" && docker compose up -d db >/dev/null )
+    info "starting Postgres + pgai vectorizer (docker compose)..."
   fi
+  # Idempotent; also (re)starts the vectorizer worker, which needs OPENAI_API_KEY
+  # (doppler / .env) to embed — without it the db still works, chunks just wait.
+  ( cd "$ROOT" && ${RUN}docker compose up -d >/dev/null )
   # wait until healthy so the api's first db ping succeeds
   local i=0
   until docker compose -f "$ROOT/docker-compose.yml" exec -T db pg_isready -U app -d keptcash >/dev/null 2>&1; do
@@ -97,6 +99,11 @@ port_check() {
     if port_up "$pt"; then printf "    ${c_grn}o${c_reset} %-10s :%s\n" "$nm" "$pt"
     else                   printf "    ${c_dim}.${c_reset} %-10s :%s\n" "$nm" "$pt"; fi
   done
+  if docker compose -f "$ROOT/docker-compose.yml" ps --status running --services 2>/dev/null | grep -qx vectorizer; then
+    printf "    ${c_grn}o${c_reset} %-10s (docker, no port)\n" "vectorizer"
+  else
+    printf "    ${c_dim}.${c_reset} %-10s (docker, no port)\n" "vectorizer"
+  fi
 }
 
 cmd_doctor() {
@@ -117,7 +124,7 @@ cmd_doctor() {
   fi
   if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     arch=$(docker info --format '{{.Architecture}}' 2>/dev/null || echo unknown)
-    say "  docker arch: $arch (pgvector image is multi-arch: native on Apple silicon and x86)"
+    say "  docker arch: $arch (pgvector + pgai worker images are multi-arch: native on Apple silicon and x86)"
   fi
   if command -v doppler >/dev/null 2>&1; then
     if [ -n "$(cd "$ROOT" && doppler configure get project --plain 2>/dev/null)" ]; then
@@ -166,7 +173,7 @@ cmd_up() {
   port_check
   echo
   say "  web http://localhost:$WEB_PORT   api http://localhost:$API_PORT/healthz   db localhost:$DB_PORT"
-  say "${c_dim}  Logs:   scripts/dev-local.sh logs api|web|worker${c_reset}"
+  say "${c_dim}  Logs:   scripts/dev-local.sh logs api|web|worker|vectorizer${c_reset}"
   say "${c_dim}  Attach: scripts/dev-local.sh attach   (Ctrl-b d to detach)${c_reset}"
   say "${c_dim}  Stop:   scripts/dev-local.sh down${c_reset}"
 }
@@ -179,7 +186,9 @@ cmd_status() {
   echo; port_check
 }
 
-cmd_logs()    { tmux has-session -t "$SESSION" 2>/dev/null || die "session not running"; tmux capture-pane -p -S -400 -t "$SESSION:${1:?usage: logs <api|web|worker>}"; }
+cmd_logs()    { local n="${1:?usage: logs <api|web|worker|vectorizer>}"
+  [ "$n" = vectorizer ] && { ( cd "$ROOT" && docker compose logs --tail 200 vectorizer ); return; }
+  tmux has-session -t "$SESSION" 2>/dev/null || die "session not running"; tmux capture-pane -p -S -400 -t "$SESSION:$n"; }
 cmd_restart() { tmux has-session -t "$SESSION" 2>/dev/null || die "session not running"
   local n="${1:?usage: restart <api|web|worker>}"; tmux kill-window -t "$SESSION:$n" 2>/dev/null || true
   for s in "${SERVERS[@]}"; do [ "${s%%|*}" = "$n" ] && start_window "$n" "${s#*|}" && { ok "restarted $n"; return; }; done
@@ -195,7 +204,7 @@ cmd_db_reset() {
   warn "This DESTROYS the local db volume. Migrations re-apply on the next 'up'."
   printf "Type 'reset' to continue: "; read -r ans
   [ "$ans" = "reset" ] || die "aborted"
-  ( cd "$ROOT" && docker compose down -v && docker compose up -d db )
+  ( cd "$ROOT" && docker compose down -v && ${RUN}docker compose up -d )
   ok "fresh db starting; run 'scripts/dev-local.sh up' to apply migrations"
 }
 

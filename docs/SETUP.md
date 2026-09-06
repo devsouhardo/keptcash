@@ -49,17 +49,24 @@ GitHub Actions secrets (a Doppler service token can replace them later).
 | QuickBooks developer app | developer.intuit.com | OAuth2 client id + secret. Create a **sandbox company** and seed it with test customers/invoices/payments. Production keys require Intuit app review; start it early. |
 | Google Cloud project | console.cloud.google.com | Enable Gmail API. OAuth consent screen + client id/secret with scopes `gmail.readonly`, `gmail.send`, `gmail.modify`. A dedicated test Google account plays the tenant mailbox. These are **restricted scopes**: dev/test works unverified (test users), but production requires Google OAuth verification + an annual CASA security assessment — weeks of lead time, start before the pilot. |
 | LLM provider | Gemini on Vertex AI (GCP project `keptcash`) | Behind `backend/app/ai/llm.py`; `LLM_MODEL_<TASK>` picks the model per task. Vertex AI API is enabled on `keptcash`. Local auth: `gcloud auth application-default login` (ADC). Servers: the org policy `iam.disableServiceAccountKeyCreation` is enforced, so there are **no JSON keys** — attach the service account `keptcash-llm@keptcash.iam.gserviceaccount.com` (roles/aiplatform.user) to the runtime, or use Workload Identity Federation; `GOOGLE_SERVICE_ACCOUNT_JSON` only works if that policy is ever relaxed. `GEMINI_API_KEY` (AI Studio) routes the same calls to the Developer API as a fallback. Doppler holds `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `LLM_MODEL_*`. |
-| Embedding provider key | OpenAI (default for pgai) | Used only by the pgai vectorizer; swappable in the vectorizer declaration. |
+| Embedding provider key | OpenAI (`OPENAI_API_KEY`) | The **only** OpenAI call in the app: the pgai vectorizer worker embeds `documents` with `text-embedding-3-small` (the LLM itself is Gemini on Vertex, above). Swappable in the vectorizer declaration (`backend/migrations/0012_pgai.sql`). Without it the stack runs; documents just never get chunks. |
 | Rerank key (later) | Cohere or Voyage | Not needed for v1 start; the hybrid query ships without it. |
 
 ## Local stack
 
 - Python 3.12+, uv (backend)
 - Node 20+, pnpm (frontend)
-- PostgreSQL 16 with extensions:
-  - `pgvector` (`create extension vector`)
-  - `pgai` (Timescale; easiest via the `timescale/timescaledb-ha` Docker image or `pgai` pip installer) plus its vectorizer worker
-- Apply `docs/schema.sql`, then run the vectorizer declaration in its comments
+- PostgreSQL 16 + `pgvector` (`pgvector/pgvector:pg16`, multi-arch: native on
+  Apple silicon and x86). pgai's `ai` schema is **vendored into
+  `backend/migrations/0012_pgai.sql`** (the SQL `pgai install` 0.12.1 runs), so
+  no pgai-flavoured image, no plpython: the migrator alone makes any database
+  — dev, test, CI — vectorizer-ready. The declaration lives in the same file.
+- `timescale/pgai-vectorizer-worker:v0.12.1` (compose service `vectorizer`,
+  also multi-arch), pinned to the vendored pgai version. It polls the queue
+  pgai's trigger fills on `documents` insert/update and writes
+  `document_chunks`. `scripts/dev-local.sh up` starts it with the db; the
+  `OPENAI_API_KEY` reaches it through `doppler run -- docker compose up -d`
+  (which `up` does) or `.env`.
 
 ## Environment variables (planned)
 
@@ -72,7 +79,7 @@ ALLOW_PRODUCTION_QBO=0    # production remains blocked unless explicitly set to 
 GOOGLE_CLIENT_ID=         GOOGLE_CLIENT_SECRET=
 GMAIL_REDIRECT_URI=http://localhost:8000/integrations/gmail/callback
 GOOGLE_CLOUD_PROJECT=     GOOGLE_CLOUD_LOCATION=    GOOGLE_SERVICE_ACCOUNT_JSON=   LLM_MODEL_DIAGNOSIS= LLM_MODEL_CLASSIFY= LLM_MODEL_DRAFT= LLM_MODEL_EXTRACT=
-OPENAI_API_KEY=           # embeddings via pgai
+OPENAI_API_KEY=           # embeddings only (pgai vectorizer worker); the LLM is Gemini
 APP_ENCRYPTION_KEY=       # OAuth token encryption at rest
 ```
 
@@ -130,8 +137,9 @@ local-only and git-ignored.
 
 ## Definition of "environment ready"
 
-1. `schema.sql` applied; vectorizer created; inserting a row into
-   `documents` produces rows in `document_chunks` automatically.
+1. Migrations applied (vectorizer included); inserting a row into
+   `documents` produces rows in `document_chunks` automatically
+   (`backend/tests/test_vectorizer.py` proves it; needs `OPENAI_API_KEY`).
 2. QBO sandbox OAuth completes and a sync pulls its invoices into `invoices`.
 3. Gmail OAuth completes; the app can send an email from the test mailbox
    and read the reply thread.
