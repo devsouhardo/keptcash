@@ -11,6 +11,7 @@ from uuid import UUID
 
 import psycopg
 
+from .connectors.gmail_bounce import scan_bounces
 from .connectors.gmail_send import send_email
 from .connectors.qbo_sync import qbo_sync
 from .engine.diagnose import diagnose_case, diagnose_case_llm
@@ -29,10 +30,12 @@ HANDLERS: dict[str, Handler] = {
     "diagnose_case_llm": diagnose_case_llm,
     "draft_email": draft_email,
     "send_email": send_email,
+    "scan_bounces": scan_bounces,
 }
 RECURRING: dict[str, timedelta] = {
     "qbo_sync": timedelta(minutes=5),
     "open_cases": timedelta(minutes=10),
+    "scan_bounces": timedelta(minutes=10),
 }
 POLL_INTERVAL = timedelta(seconds=5)
 
