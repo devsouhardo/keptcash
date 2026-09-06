@@ -53,13 +53,18 @@ self-checks (#56 correctly diagnosed two unrelated pre-existing e2e flakes rathe
 port conflict with a concurrent workspace). Both independently re-verified by the coordinator
 (file scope, no AI attribution, all CI checks green on GitHub's runners) before merging. Worktrees
 and branches (local + remote) cleaned up after each merge.
-**#28 and #29 dispatched in parallel to Codex `gpt-5.6-luna` xhigh workers** (per explicit user
-instruction — a change from the Claude Sonnet high-effort workers used for #56/#57). **PR #120**
-(#29, disputes) and **PR #121** (#28, cadence) are both open, unmerged, awaiting explicit approval.
-#29's worker did real work but hit a local environment conflict and punted the final commit/PR step
-to the coordinator rather than fake it. #28's own review surfaced a genuine correctness bug — a
-superseded cadence anchor's stale future boundaries could fire out of order — which the coordinator
-fixed directly on the PR branch with a regression test proving the bug was real (see Timeline).
+**#28 and #29 (both closed) — both merged.** #28 (cadence): **PR #121 merged** (`7e536a2`), after
+the coordinator's independent review caught and fixed a real correctness bug — a superseded cadence
+anchor's stale future boundaries could fire out of order — proven with a new regression test before
+merging. #29 (disputes): **PR #120 merged** (`7327de2`) — the worker's implementation was solid but
+hit a local environment conflict and honestly punted the final commit/PR step to the coordinator
+rather than fake it. Dispatched in parallel to **Codex `gpt-5.6-luna` xhigh** workers (per explicit
+user instruction — a change from the Claude Sonnet high-effort workers used for #56/#57); their only
+overlap, the trivial `backend/app/worker.py` registration lines, auto-merged cleanly this time
+(different insertion points in the file), unlike the #54/#55 and #56/#57 conflicts — still verified
+by rebasing #28 onto post-#29-merge `main` and rerunning the full suite (292 passed) before merging
+regardless, since a clean git merge doesn't by itself prove the combined code still works. Next up:
+#30 (frontend: communications + disputes screens), now unblocked.
 
 ## Constraints this loop must respect
 - Golden rule 6 is this loop's whole point: inbound email/attachments are untrusted data, quoted
@@ -95,14 +100,10 @@ fixed directly on the PR branch with a regression test proving the bug was real 
   - [x] #56 — **PR #117 merged** (`a7de6b0`). record_promise.
   - [x] #57 — **PR #118 merged** (`615b32b`, rebased + retargeted from
     `feat/27a-record-promise` to `main` after #56 merged). Promise watcher + break-count ladder.
-- [ ] #28 — **PR #121 open, unmerged**, base `main`. Verified: 5 authorized files, all 4 CI checks
-  green, real observed TDD red. Coordinator found and fixed a real bug (stale cadence-anchor
-  boundaries could fire out of order after a resend) with its own regression test, pushed as a
-  second commit; full suite green after.
-- [ ] #29 — **PR #120 open, unmerged**, base `main`. Verified: 4 authorized files, single clean
-  commit, no AI attribution, ruff+pytest independently rerun (286 passed). Worker hit a local
-  port/Doppler conflict and left the commit+PR step to the coordinator, who did it after review.
-- [ ] #30 — frontend: communications + disputes screens.
+- [x] #28 — **PR #121 merged** (`7e536a2`). Cadence scheduler; coordinator found+fixed a real
+  stale-anchor bug before merging (see Timeline).
+- [x] #29 — **PR #120 merged** (`7327de2`). Disputes flag/resolve.
+- [ ] #30 — frontend: communications + disputes screens. Unblocked, next up.
 
 ## Evidence & analysis
 `evidence/` — none yet (live e2e stays blocked; see Current focus).
@@ -267,4 +268,11 @@ old anchor's day-30 boundary had actually **executed** post-resend. Fixed by can
 other open `collection_actions` rows whenever a genuinely new anchor is detected (reusing the
 `cancelled` status value, previously defined but unused), pushed as a second commit to the same PR,
 full suite green (288 passed) with fresh CI, documented as a PR comment for transparency. Both
-**PR #120 and PR #121 open, unmerged**, held for explicit human approval as usual.
+**Merged, on explicit user go-ahead**: #120 (base `main`) merged first (`7327de2`); #121 was
+rebased onto the post-#120 `main` first (clean, no conflicts — the two PRs' `worker.py` insertions
+landed on different lines, though a clean auto-merge alone doesn't prove the combined code still
+works, so the rebase-and-reverify discipline from #55/#118 applied regardless), full suite reran
+(292 passed), force-pushed, fresh CI green, then squash-merged (`7e536a2`). Worktrees and branches
+(local + remote) for both cleaned up. Neither PR body used a `Closes #N` keyword, so #28/#29 didn't
+auto-close — closed manually with summaries. **#28 and #29 are fully done and merged to `main`.**
+Next up: #30 (frontend: communications + disputes screens), now unblocked.

@@ -300,5 +300,9 @@ and nothing cancelled the *prior* anchor's still-pending future boundaries — p
 old anchor's day-30 boundary actually firing post-resend without a fix. Fixed directly on the PR
 branch (reusing the previously-unused `cancelled` status value), pushed as a second commit, full
 suite green (288 passed) with fresh CI, documented in a PR comment.
-**PR #120 and PR #121 are both open and unmerged**, held for explicit human approval.
-Refs: domains/l3-conversation-engine/README.md (updated), PR #120, PR #121.
+**PR #120 (`7327de2`) and PR #121 (`7e536a2`) both merged to `main` on explicit user go-ahead.**
+#121 was rebased onto post-#120 `main` and its full suite (292 passed) rerun before merging even
+though the shared `worker.py` edit happened to auto-merge without a textual conflict this time.
+Issues #28 and #29 closed manually (neither PR used a `Closes #N` keyword). Worktrees and branches
+cleaned up.
+Refs: domains/l3-conversation-engine/README.md (updated), PR #120 (merged), PR #121 (merged).
