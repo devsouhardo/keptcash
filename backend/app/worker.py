@@ -20,6 +20,7 @@ from .engine.cadence import run_cadence
 from .engine.diagnose import diagnose_case, diagnose_case_llm
 from .engine.disputes import flag_dispute
 from .engine.draft import draft_email
+from .engine.matching import match_payments
 from .engine.opener import open_cases
 from .engine.promises import record_promise, watch_promises
 from .engine.route_reply import route_reply
@@ -44,6 +45,7 @@ HANDLERS: dict[str, Handler] = {
     "flag_dispute": flag_dispute,
     "record_promise": record_promise,
     "watch_promises": watch_promises,
+    "match_payments": match_payments,
 }
 RECURRING: dict[str, timedelta] = {
     "qbo_sync": timedelta(minutes=5),
@@ -52,6 +54,7 @@ RECURRING: dict[str, timedelta] = {
     "gmail_poll": timedelta(minutes=2),
     "watch_promises": timedelta(days=1),
     "run_cadence": timedelta(hours=1),
+    "match_payments": timedelta(minutes=5),
 }
 POLL_INTERVAL = timedelta(seconds=5)
 
