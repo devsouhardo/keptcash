@@ -330,3 +330,7 @@ Refs: domains/l4-payments-rag-evals/README.md (updated), issue #37 (human steps)
 ## 2026-09-07 · Integration audit: NUL-byte 500, invoices↔cases wiring, e2e hygiene · #backend #e2e #frontend
 What: psycopg DataError now answers 400 (was 500); /invoices carries the case's blocker/state and honours `state`; stub screen, queue aliases and 10 duplicated e2e helpers deleted; e2e serialised, seeding specs clean up, sessions refreshed; dev worker reloads via watchfiles.
 Refs: PR fix/integration-audit.
+
+## 2026-09-07 · Nylas mail provider (#140) · #integrations
+What: Nylas as a third mailbox provider (own Gmail/Outlook via hosted OAuth, or a Nylas-hosted Agent Account), send/poll/webhook wired into the existing email loop with one shared inbound store; Integrations card. PRs #141, #142 merged. Needs a Nylas account before live use.
+Refs: domains/l4-payments-rag-evals/README.md (updated), issue #140, docs/SETUP.md (NYLAS_* vars).

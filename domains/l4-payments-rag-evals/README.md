@@ -63,6 +63,7 @@ refresh tokens above.
 - [x] #132 — **PR #138 merged** (`d9b9a41`). `classify_v2`: money 30/30, diagnosis 42/42, injection 30/30, baseline regenerated.
 - [x] #133 — **PR #137 merged** (`bc7429e`). `currency` token branch; xfails flipped.
 - [ ] #41 epic — open until #37's live run passes.
+- [x] #140 — **PR #141** (backend) + **PR #142** (UI) merged. Nylas mail provider: tenant Gmail/Outlook via Nylas hosted OAuth, or a Nylas-hosted Agent Account; one `store_inbound` for Gmail and Nylas. Live use needs a Nylas account (`NYLAS_*` in Doppler).
 
 ## Evidence & analysis
 `evidence/issue-58-exact-match.txt`, `evidence/issue-59-manual-match-api.txt`.
@@ -103,3 +104,11 @@ broke `cases.spec.ts` locally. Coordinator did #133 and #132 directly (small): a
 token branch in the grounding checker, and `classify_v2` iterated three times against live
 Vertex until the money gate hit 30/30 with injection 0/30 and diagnosis 42/42; baseline
 regenerated. Milestone: 18 closed, 2 open (#37, #41), both blocked on sandbox OAuth consents.
+2026-09-07 | #140 Nylas provider — after a research pass (Hacker News, GitHub, vendor pages) the
+user chose Nylas: connected accounts for a tenant's own mailbox, Agent Accounts for a hosted one
+with no Google verification. Backend (PR #141: routes, send routing, poll, signed webhook,
+shared inbound store, migration 0013) and UI (PR #142: Integrations card via server actions,
+since the API has no CORS layer) built by the coordinator directly, one PR at a time, 10 new
+backend tests + 2 e2e tests, both CI green. Live proof blocked on a Nylas account. Machine notes:
+SSH to GitHub timed out once (transient) and the git https credential helper points at a
+removed gh 2.97.0 path.
