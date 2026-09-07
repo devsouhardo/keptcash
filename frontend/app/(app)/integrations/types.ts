@@ -1,4 +1,4 @@
-export type Provider = "qbo" | "gmail";
+export type Provider = "qbo" | "gmail" | "nylas";
 
 export type IntegrationStatus = "connected" | "error" | "revoked";
 

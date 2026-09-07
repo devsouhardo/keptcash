@@ -1,4 +1,5 @@
 import { ConnectButton } from "./ConnectButton";
+import { NylasActions } from "./NylasActions";
 import {
   COUNT_LABELS,
   PROVIDER_LABELS,
@@ -22,11 +23,11 @@ const STATUS_CLASS: Record<DisplayStatus, string> = {
 export function ProviderCard({
   provider,
   item,
-  canSync,
+  canManage,
 }: {
   provider: Provider;
   item: IntegrationItem | null;
-  canSync: boolean;
+  canManage: boolean;
 }) {
   const status: DisplayStatus = item?.status ?? "not_connected";
   const health = parseSyncHealth(item?.sync_health);
@@ -74,19 +75,30 @@ export function ProviderCard({
         <p className={styles.meta}>Connected: {formatTimestamp(health.last_connect_at)}.</p>
       )}
 
+      {provider === "nylas" && health.email && (
+        <p className={styles.meta} data-testid="nylas-mailbox">
+          {health.email}
+          {health.kind === "agent" ? " (hosted by Nylas)" : ` (${health.mail_provider ?? "own mailbox"})`}
+        </p>
+      )}
+
       {health.last_error && (
         <pre className={styles.error} data-testid={`sync-error-${provider}`}>
           {health.last_error}
         </pre>
       )}
 
-      <div className={styles.actions}>
-        <ConnectButton
-          provider={provider}
-          label={status === "not_connected" ? "Connect" : "Reconnect"}
-        />
-        {provider === "qbo" && canSync && <SyncNowButton />}
-      </div>
+      {provider === "nylas" ? (
+        canManage && <NylasActions connected={status === "connected"} />
+      ) : (
+        <div className={styles.actions}>
+          <ConnectButton
+            provider={provider}
+            label={status === "not_connected" ? "Connect" : "Reconnect"}
+          />
+          {provider === "qbo" && canManage && <SyncNowButton />}
+        </div>
+      )}
     </section>
   );
 }

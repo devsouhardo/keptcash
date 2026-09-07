@@ -5,7 +5,7 @@ import { ProviderCard } from "./ProviderCard";
 import styles from "./integrations.module.css";
 import type { IntegrationItem, IntegrationsResponse, Provider } from "./types";
 
-const PROVIDERS: Provider[] = ["qbo", "gmail"];
+const PROVIDERS: Provider[] = ["qbo", "gmail", "nylas"];
 
 // Mirrors backend/app/auth.py's ROLE_RANKS — the UI must not offer an action
 // the API would reject, but the API is the actual enforcement point.
@@ -35,12 +35,13 @@ export default async function IntegrationsPage({
     loadError = true;
   }
 
-  let canSyncQbo = false;
+  // manager+: QBO "Sync now" and the Nylas mailbox actions are both manager-gated.
+  let canManage = false;
   try {
     const me = await serverApiFetch<{ clerk_role: string }>("/me", getToken);
-    canSyncQbo = roleRank(me.clerk_role) >= ROLE_RANKS.manager;
+    canManage = roleRank(me.clerk_role) >= ROLE_RANKS.manager;
   } catch {
-    canSyncQbo = false;
+    canManage = false;
   }
 
   const byProvider = new Map(items.map((item) => [item.provider, item]));
@@ -71,7 +72,7 @@ export default async function IntegrationsPage({
               key={provider}
               provider={provider}
               item={byProvider.get(provider) ?? null}
-              canSync={provider === "qbo" ? canSyncQbo : false}
+              canManage={canManage}
             />
           ))}
         </div>

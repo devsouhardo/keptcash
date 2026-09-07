@@ -23,7 +23,7 @@ const STATUS_LABELS: Record<string, string> = {
   revoked: "Revoked",
 };
 
-const PROVIDERS = ["qbo", "gmail"] as const;
+const PROVIDERS = ["qbo", "gmail", "nylas"] as const;
 
 /**
  * Reads the live GET /integrations JSON with the signed-in session's own
@@ -101,6 +101,59 @@ test.describe("Integrations screen", () => {
     await expect(page.getByTestId("integration-qbo")).toBeVisible();
     // Not just hidden — actually absent, since the sync API itself is manager+.
     await expect(page.getByTestId("sync-now-qbo")).toHaveCount(0);
+
+    await context.close();
+  });
+
+  test("a manager sees the Nylas mailbox actions and the API's own error verbatim", async ({
+    browser,
+  }) => {
+    const context = await authedContext(browser, "manager");
+    const page = await context.newPage();
+    await page.goto("/integrations");
+
+    const card = page.getByTestId("integration-nylas");
+    await expect(card).toBeVisible();
+    await expect(page.getByTestId("nylas-connect-google")).toBeVisible();
+    await expect(page.getByTestId("nylas-connect-microsoft")).toBeVisible();
+
+    // Layered: what the API answers for this exact request is what the UI must show.
+    await page.waitForFunction(() => {
+      const w = window as unknown as { Clerk?: { session?: unknown } };
+      return Boolean(w.Clerk?.session);
+    });
+    const token = await page.evaluate(async () => {
+      const w = window as unknown as {
+        Clerk?: { session?: { getToken(): Promise<string | null> } };
+      };
+      return (await w.Clerk?.session?.getToken()) ?? null;
+    });
+    const res = await page.request.post(`${API_URL}/integrations/nylas/agent-account`, {
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      data: { local_part: "ar" },
+    });
+    const body = (await res.json()) as { detail?: unknown; email?: string };
+
+    await page.getByTestId("nylas-local-part").fill("ar");
+    await page.getByTestId("nylas-create-mailbox").click();
+    if (res.ok()) {
+      // A configured Nylas account: the card now shows the hosted mailbox.
+      await expect(page.getByTestId("nylas-mailbox")).toContainText(body.email ?? "");
+    } else {
+      const detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      await expect(page.getByTestId("nylas-error")).toHaveText(detail);
+    }
+
+    await context.close();
+  });
+
+  test("a staff session gets no Nylas mailbox actions", async ({ browser }) => {
+    const context = await authedContext(browser, "staff");
+    const page = await context.newPage();
+    await page.goto("/integrations");
+
+    await expect(page.getByTestId("integration-nylas")).toBeVisible();
+    await expect(page.getByTestId("nylas-actions")).toHaveCount(0);
 
     await context.close();
   });

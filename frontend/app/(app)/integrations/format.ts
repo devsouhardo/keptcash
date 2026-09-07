@@ -3,6 +3,7 @@ import type { IntegrationStatus } from "./types";
 export const PROVIDER_LABELS: Record<string, string> = {
   qbo: "QuickBooks",
   gmail: "Gmail",
+  nylas: "Mailbox via Nylas",
 };
 
 // Order matters: this is the display order for QBO's counts.
@@ -32,6 +33,10 @@ export type SyncHealthShape = {
   last_run_at?: string | null;
   last_success_at?: string | null;
   last_connect_at?: string | null;
+  // Nylas only: which mailbox the grant is, and how it was obtained.
+  kind?: "connected" | "agent" | null;
+  email?: string | null;
+  mail_provider?: string | null;
 };
 
 /**
@@ -62,6 +67,9 @@ export function parseSyncHealth(value: unknown): SyncHealthShape {
     last_run_at: asString("last_run_at"),
     last_success_at: asString("last_success_at"),
     last_connect_at: asString("last_connect_at"),
+    kind: record.kind === "connected" || record.kind === "agent" ? record.kind : null,
+    email: asString("email"),
+    mail_provider: asString("mail_provider"),
   };
 }
 
