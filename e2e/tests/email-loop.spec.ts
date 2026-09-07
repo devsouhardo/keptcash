@@ -203,7 +203,26 @@ test.describe("email send loop against the real Gmail sandbox", () => {
     const page = await context.newPage();
     await page.goto("/");
 
-    const before = await api<CaseDetail>(page, `/cases/${caseId}`);
+    // That case is seeded by hand and `dev-local.sh db-reset` drops it, so a
+    // stale E2E_GMAIL_CASE_ID is a missing prerequisite exactly like the ones
+    // above — not a product failure. Say so the way they do, rather than
+    // failing the run on an opaque "Case not found" from the helper's assert.
+    const token = await clerkToken(page);
+    const probe = await page.request.get(`${API_URL}/cases/${caseId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (probe.status() === 404) {
+      test.skip(
+        true,
+        `SKIPPED — E2E_GMAIL_CASE_ID names case ${caseId}, which does not exist in this ` +
+          "database (a db-reset drops it). Re-seed the case against the dev tenant and " +
+          "update the secret, or run acceptance.spec.ts, which builds the same send loop " +
+          "from scratch against the QBO sandbox.",
+      );
+      return;
+    }
+    expect(probe.ok(), await probe.text()).toBe(true);
+    const before = (await probe.json()) as CaseDetail;
     if (before.state !== "AWAITING_APPROVAL" || !before.draft) {
       test.skip(
         true,

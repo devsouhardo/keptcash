@@ -33,6 +33,24 @@ implementations.
 - Sandbox data is shared and mutable: specs create **their own** uniquely-named
   records (`e2e-<timestamp>` prefixes) and assert on those, never on ambient data.
 
+### Connecting the sandboxes (`connect-sandbox`)
+
+The live specs (`qbo-sync`, `email-loop`, `acceptance`) need the **tenant's own**
+connections in `integrations`, which the OAuth callbacks normally write after a
+human clicks through a consent screen. `db-reset` drops them, and a fresh machine
+has never had them — so those specs skip, and the suite looks green while proving
+nothing.
+
+```
+scripts/dev-local.sh connect-sandbox     # after `seed`, and after every `db-reset`
+```
+
+It exchanges the long-lived refresh tokens already in Doppler
+(`E2E_QBO_REFRESH_TOKEN`, `E2E_GMAIL_TEST_REFRESH_TOKEN`) for the same stored
+credential the callback would persist, reusing the connectors' own token builders
+so the two cannot drift. Dev only: it refuses a production `QBO_ENVIRONMENT`, and
+it stops rather than storing a Gmail grant that is missing a required scope.
+
 ## Auth in e2e
 
 One spec proves the real login flow. Every other spec uses

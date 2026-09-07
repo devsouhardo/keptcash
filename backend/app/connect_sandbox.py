@@ -1,0 +1,154 @@
+"""Connect the dev tenant's QBO + Gmail integrations from the e2e sandbox tokens.
+
+DEVELOPMENT ONLY. The OAuth callbacks in `connectors/qbo.py` and
+`connectors/gmail.py` are the real way a tenant connects, and they need a human
+to click through a consent screen. That is fine once — but `dev-local.sh
+db-reset` drops `integrations`, and every live e2e spec
+(`qbo-sync.spec.ts`, `email-loop.spec.ts`, `acceptance.spec.ts`) then skips
+until a human repeats the round trip. On a fresh machine nothing live has ever
+run at all.
+
+Doppler already holds long-lived refresh tokens for exactly those sandbox
+accounts, minted for the same OAuth clients the callbacks use
+(`E2E_QBO_REFRESH_TOKEN` for the sandbox company, `E2E_GMAIL_TEST_REFRESH_TOKEN`
+for the test mailbox, which `docs/TESTING.md` designates as the tenant mailbox).
+Exchanging those for the stored connection is the same grant the callback would
+persist, minus the browser.
+
+Every token shape here comes from the connectors themselves rather than being
+restated: the callback and this script must never drift apart on what a stored
+credential looks like, so this deliberately reuses their private builders.
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID
+
+from psycopg.types.json import Jsonb
+
+from app.audit import audit
+from app.connectors import gmail, qbo
+from app.connectors.oauth import encrypt_tokens
+from app.seed_dev import DEV_ORGANIZATION_NAME
+from app.tenancy import admin_connection, tenant_connection
+
+
+class SandboxConnectError(RuntimeError):
+    """A credential is missing, refused, or the grant is too narrow to store."""
+
+
+def _require(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        raise SandboxConnectError(
+            f"{name} is required — it lives in Doppler (project keptcash, config dev). "
+            "Run through `doppler run --`, or see docs/TESTING.md to mint it."
+        )
+    return value
+
+
+def _dev_tenant() -> UUID:
+    """The seeded dev tenant, refusing to guess when the box has several."""
+
+    with admin_connection() as conn:
+        rows = conn.execute(
+            "select id from tenants where name = %s", (DEV_ORGANIZATION_NAME,)
+        ).fetchall()
+    if not rows:
+        raise SandboxConnectError(
+            f"no tenant named {DEV_ORGANIZATION_NAME!r} — run `scripts/dev-local.sh seed` first"
+        )
+    if len(rows) > 1:
+        raise SandboxConnectError(
+            f"{len(rows)} tenants named {DEV_ORGANIZATION_NAME!r}; refusing to guess"
+        )
+    return rows[0][0]
+
+
+def _store(tenant_id: UUID, provider: str, encrypted: bytes) -> None:
+    """Upsert the connection exactly as the OAuth callback does, and audit it."""
+
+    health = {"last_connect_at": datetime.now(UTC).isoformat(), "last_error": None}
+    with tenant_connection(tenant_id) as conn:
+        previous = conn.execute(
+            "select id, status from integrations "
+            "where tenant_id = %s and provider = %s for update",
+            (tenant_id, provider),
+        ).fetchone()
+        integration_id = conn.execute(
+            """
+            insert into integrations (tenant_id, provider, oauth_tokens, status, sync_health)
+            values (%s, %s, %s, 'connected', %s::jsonb)
+            on conflict (tenant_id, provider) do update
+              set oauth_tokens = excluded.oauth_tokens,
+                  status = 'connected',
+                  sync_health = coalesce(integrations.sync_health, '{}'::jsonb)
+                                || excluded.sync_health
+            returning id
+            """,
+            (tenant_id, provider, encrypted, Jsonb(health)),
+        ).fetchone()[0]
+        audit(
+            conn,
+            "system",
+            None,
+            f"{provider}_connected",
+            "integration",
+            integration_id,
+            before={"provider": provider, "status": previous[1]} if previous else None,
+            after={"provider": provider, "status": "connected", "source": "connect_sandbox"},
+        )
+
+
+def connect_qbo(tenant_id: UUID) -> str:
+    """Store the sandbox company's connection. Returns the realm it connected."""
+
+    refresh_token = _require("E2E_QBO_REFRESH_TOKEN")
+    realm_id = _require("E2E_QBO_SANDBOX_REALM_ID")
+    payload: dict[str, Any] = qbo._request_tokens(
+        {"grant_type": "refresh_token", "refresh_token": refresh_token}, "refresh"
+    )
+    _store(tenant_id, "qbo", qbo._encrypted_tokens(payload, realm_id=realm_id))
+    return realm_id
+
+
+def connect_gmail(tenant_id: UUID) -> str:
+    """Store the test mailbox's connection. Returns the scopes it was granted."""
+
+    refresh_token = _require("E2E_GMAIL_TEST_REFRESH_TOKEN")
+    address = _require("E2E_GMAIL_TEST_ADDRESS")
+    payload = gmail._request_tokens(
+        {"grant_type": "refresh_token", "refresh_token": refresh_token}, "refresh"
+    )
+    # A too-narrow grant is stored as `status = 'error'` by the callback so the
+    # sync-health screen can explain it. Here it is a hard stop instead: the
+    # point of this script is a connection the live specs can actually use, and
+    # a half-connected row would make them fail confusingly rather than skip.
+    absent = gmail.missing_scopes(payload)
+    if absent:
+        raise SandboxConnectError(
+            f"the {address} grant is missing required scope(s): {', '.join(absent)}. "
+            "Re-mint E2E_GMAIL_TEST_REFRESH_TOKEN approving every requested permission."
+        )
+    # Google returns no refresh_token on a refresh, only on first consent.
+    tokens = gmail._tokens_to_store(payload, previous={"refresh_token": refresh_token})
+    _store(tenant_id, "gmail", encrypt_tokens(tokens))
+    return str(payload.get("scope", ""))
+
+
+def main() -> None:
+    if os.environ.get("QBO_ENVIRONMENT") == "production":
+        raise SystemExit("Refusing to connect while QBO_ENVIRONMENT=production")
+
+    tenant_id = _dev_tenant()
+    realm_id = connect_qbo(tenant_id)
+    print(f"+ qbo connected     tenant {tenant_id} realm {realm_id}")
+    scopes = connect_gmail(tenant_id)
+    print(f"+ gmail connected   tenant {tenant_id} scopes {scopes}")
+
+
+if __name__ == "__main__":
+    main()
