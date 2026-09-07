@@ -334,3 +334,25 @@ Refs: PR fix/integration-audit.
 ## 2026-09-07 · Nylas mail provider (#140) · #integrations
 What: Nylas as a third mailbox provider (own Gmail/Outlook via hosted OAuth, or a Nylas-hosted Agent Account), send/poll/webhook wired into the existing email loop with one shared inbound store; Integrations card. PRs #141, #142 merged. Needs a Nylas account before live use.
 Refs: domains/l4-payments-rag-evals/README.md (updated), issue #140, docs/SETUP.md (NYLAS_* vars).
+
+## 2026-09-07 · Live QBO sandbox e2e proven; Gmail live leg narrowed to one missing token · #e2e #ops
+What: ran `qbo-sync.spec.ts` and `email-loop.spec.ts`/`acceptance.spec.ts` live on this machine —
+QBO sync passed clean against the real connected Intuit sandbox (real counts, no error), closing
+that half of epic #40's unmet Done bar; the Gmail/§17 legs still skip loudly but now only for a
+missing `E2E_GMAIL_TEST_REFRESH_TOKEN` (plus `E2E_QBO_REFRESH_TOKEN` for §17), confirmed absent
+from Doppler (`keptcash/dev`) via `doppler secrets --only-names`. No code changed.
+Refs: domains/l3-conversation-engine/README.md (updated), domains/qbo-sync/README.md (updated).
+
+## 2026-09-07 · Epic #40's live sandbox Done bar fully met; 2 real bugs found+fixed en route · #ai #e2e #backend
+What: minted both remaining sandbox OAuth tokens (Gmail test mailbox, QBO sandbox company) and drove
+`acceptance.spec.ts` (§17) to a genuine green run (13.7 min, all 8 steps, nothing mocked) after
+finding and fixing three real, previously-undiscovered bugs the live run surfaced: (1) both live e2e
+specs reused one Clerk token across multi-minute polls past its ~60s life — fixed to fetch fresh per
+call; (2) `qbo_sync.py` read a `PONumber` field that doesn't exist on QBO's real Invoice entity, so
+`po_reference` was always NULL on real data and the deterministic "missing_po" rule always won
+before the LLM diagnosis path could run — fixed to read the real `CustomField` array; (3) the §17
+fixture's zero-history test customer legitimately capped the LLM's diagnosis confidence at 0.5 vs
+the 0.6 floor — fixed by seeding a prior settled invoice+payment. Backend suite 387 passed/4
+skipped, ruff clean.
+Refs: domains/l3-conversation-engine/README.md (updated), domains/qbo-sync/README.md (updated),
+issue #143, PR #144.

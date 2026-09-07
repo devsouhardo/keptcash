@@ -80,7 +80,9 @@ def _qbo_invoice() -> dict[str, Any]:
         "Balance": "74500.00",
         "TxnDate": (TODAY - timedelta(days=40)).isoformat(),
         "DueDate": (TODAY - timedelta(days=10)).isoformat(),
-        "PONumber": "PO-7788",
+        "CustomField": [
+            {"DefinitionId": "1", "Type": "StringType", "StringValue": "PO-7788"}
+        ],
         "Status": "Overdue",
     }
 

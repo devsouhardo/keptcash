@@ -164,10 +164,29 @@ export async function createQboCustomer(
 }
 
 /** An invoice the opener will treat as overdue: `dueDate` must be further in
- * the past than the tenant's `min_days_overdue` (default 3). */
+ * the past than the tenant's `min_days_overdue` (default 3).
+ *
+ * `poReference` is required, not optional: `backend/app/engine/diagnose.py`'s
+ * deterministic rule engine fires a "missing_po" diagnosis (actor "system")
+ * before the LLM path ever runs whenever the invoice carries no PO
+ * reference, which would silently steer any caller expecting a generic
+ * LLM-diagnosed "forgetfulness" scenario onto the wrong blocker/actor
+ * entirely. Invoice has no top-level PO field in the real QBO API — a PO
+ * number lives in one of the three legacy custom fields (DefinitionId
+ * "1"/"2"/"3"; confirmed live against the sandbox that the API accepts a
+ * write to slot 1 regardless of whether Settings > Sales shows it enabled),
+ * matching `backend/app/connectors/qbo_sync.py`'s `_po_reference`.
+ */
 export async function createOverdueQboInvoice(
   session: QboSession,
-  input: { customerId: string; docNumber: string; amountCents: number; txnDate: string; dueDate: string },
+  input: {
+    customerId: string;
+    docNumber: string;
+    amountCents: number;
+    txnDate: string;
+    dueDate: string;
+    poReference: string;
+  },
 ): Promise<QboRef> {
   const [item] = await qboQuery<{ Id: string }>(session, "Item", "where Type = 'Service' maxresults 1");
   if (!item) {
@@ -178,6 +197,9 @@ export async function createOverdueQboInvoice(
     DocNumber: input.docNumber,
     TxnDate: input.txnDate,
     DueDate: input.dueDate,
+    CustomField: [
+      { DefinitionId: "1", Name: "PO Number", Type: "StringType", StringValue: input.poReference },
+    ],
     Line: [
       {
         Amount: amount(input.amountCents),
@@ -213,6 +235,12 @@ export interface QboArtifacts {
   customer?: QboRef;
   invoice?: QboRef;
   payment?: QboRef;
+  /** A prior, already-settled invoice+payment seeded so the LLM diagnosis
+   * step sees a real payment track record instead of a blank-slate customer
+   * (see acceptance.spec.ts step 1). Cleaned up the same way as the main
+   * invoice/payment, just first since nothing else depends on them. */
+  historyInvoice?: QboRef;
+  historyPayment?: QboRef;
 }
 
 /**
@@ -229,6 +257,19 @@ export async function cleanupQboArtifacts(session: QboSession, made: QboArtifact
       console.warn(`QBO cleanup: ${label} skipped — ${(error as Error).message}`);
     }
   };
+  if (made.historyPayment) {
+    const { id, syncToken } = made.historyPayment;
+    await attempt("delete history payment", () =>
+      qboPost(session, "payment?operation=delete", { Id: id, SyncToken: syncToken }),
+    );
+  }
+  if (made.historyInvoice) {
+    const invoiceId = made.historyInvoice.id;
+    await attempt("void history invoice", async () => {
+      const { id, syncToken } = await fresh(session, "Invoice", invoiceId);
+      await qboPost(session, "invoice?operation=void", { Id: id, SyncToken: syncToken });
+    });
+  }
   if (made.payment) {
     const { id, syncToken } = made.payment;
     await attempt("delete payment", () =>

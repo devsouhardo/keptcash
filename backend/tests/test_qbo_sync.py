@@ -66,7 +66,9 @@ def _invoice(
         "Balance": balance,
         "TxnDate": "2026-08-01",
         "DueDate": "2026-08-31",
-        "PONumber": "PO-7788",
+        "CustomField": [
+            {"DefinitionId": "1", "Type": "StringType", "StringValue": "PO-7788"}
+        ],
         "Status": "Overdue",
         "MetaData": {"LastUpdatedTime": "2026-08-31T10:00:00-07:00"},
     }
@@ -356,7 +358,7 @@ def test_qbo_sync_maps_absent_po_number_to_null(
     from app.connectors import qbo_sync
 
     state = qbo_sync_fixture["state"]
-    state["invoices"][0].pop("PONumber")
+    state["invoices"][0].pop("CustomField")
     monkeypatch.setattr("app.connectors.qbo._http_transport", _transport_for(state))
     tenant_id = qbo_sync_fixture["tenant_id"]
 
@@ -369,6 +371,32 @@ def test_qbo_sync_maps_absent_po_number_to_null(
             (tenant_id,),
         ).fetchone()
     assert row == (None, "Overdue")
+
+
+def test_qbo_sync_ignores_non_legacy_custom_field(
+    qbo_sync_fixture: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A custom field outside the 3 legacy slots (DefinitionId 1-3) never
+    reaches the Accounting API on a real company, but stay defensive: it
+    must not be misread as a PO reference if it ever showed up."""
+    from app.connectors import qbo_sync
+
+    state = qbo_sync_fixture["state"]
+    state["invoices"][0]["CustomField"] = [
+        {"DefinitionId": "7", "Name": "Project Code", "Type": "StringType", "StringValue": "PRJ-1"}
+    ]
+    monkeypatch.setattr("app.connectors.qbo._http_transport", _transport_for(state))
+    tenant_id = qbo_sync_fixture["tenant_id"]
+
+    with tenant_connection(tenant_id) as conn:
+        qbo_sync.qbo_sync(conn, _job(tenant_id))
+
+    with admin_connection() as conn:
+        row = conn.execute(
+            "select po_reference from invoices where tenant_id = %s",
+            (tenant_id,),
+        ).fetchone()
+    assert row == (None,)
 
 
 def test_qbo_sync_fetches_and_creates_unseen_invoice_customer_first(

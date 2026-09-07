@@ -13,7 +13,10 @@ type CaseDetail = {
   draft: { communication_id: string; draft_body: string; sent_body: string | null } | null;
 };
 
-async function api<T>(page: Page, token: string, path: string): Promise<T> {
+// Fetches a fresh Clerk token per call (~60s lifetime) rather than reusing one
+// captured earlier, since pollForReplyIngested below polls for minutes.
+async function api<T>(page: Page, path: string): Promise<T> {
+  const token = await clerkToken(page);
   const res = await page.request.get(`${API_URL}${path}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -139,7 +142,6 @@ interface AuditItem {
  */
 async function pollForReplyIngested(
   page: Page,
-  token: string,
   caseId: string,
   options: { timeoutMs?: number; intervalMs?: number },
 ): Promise<AuditItem | null> {
@@ -149,7 +151,6 @@ async function pollForReplyIngested(
   while (Date.now() < deadline) {
     const { items } = await api<{ items: AuditItem[] }>(
       page,
-      token,
       "/audit?entity_type=communication&limit=100",
     );
     const found = items.find(
@@ -201,9 +202,8 @@ test.describe("email send loop against the real Gmail sandbox", () => {
     const context = await authedContext(browser, "staff");
     const page = await context.newPage();
     await page.goto("/");
-    const token = await clerkToken(page);
 
-    const before = await api<CaseDetail>(page, token, `/cases/${caseId}`);
+    const before = await api<CaseDetail>(page, `/cases/${caseId}`);
     if (before.state !== "AWAITING_APPROVAL" || !before.draft) {
       test.skip(
         true,
@@ -220,7 +220,7 @@ test.describe("email send loop against the real Gmail sandbox", () => {
 
     // Layered: the server recorded the send and moved the case to CONTACTED.
     await expect
-      .poll(async () => (await api<CaseDetail>(page, token, `/cases/${caseId}`)).state)
+      .poll(async () => (await api<CaseDetail>(page, `/cases/${caseId}`)).state)
       .toBe("CONTACTED");
 
     // The product's own proof: the real message actually reached the mailbox.
@@ -242,8 +242,7 @@ test.describe("email send loop against the real Gmail sandbox", () => {
     const managerContext = await authedContext(browser, "manager");
     const managerPage = await managerContext.newPage();
     await managerPage.goto("/");
-    const managerToken = await clerkToken(managerPage);
-    const ingested = await pollForReplyIngested(managerPage, managerToken, caseId, {});
+    const ingested = await pollForReplyIngested(managerPage, caseId, {});
     expect(
       ingested,
       "expected the reply to be ingested onto the case within gmail_poll's window",

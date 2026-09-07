@@ -91,7 +91,17 @@ function isoDate(daysFromToday: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-async function api<T>(page: Page, token: string, path: string): Promise<T> {
+/**
+ * Fetches a FRESH Clerk token per call rather than accepting one captured
+ * earlier: a Clerk session token lives ~60s, but this spec's `expect.poll`
+ * loops run for minutes (up to `SYNC_TO_CASE_MS` = 20min) waiting on real
+ * QBO sync / LLM diagnosis / LLM draft generation, so a token captured once
+ * at the top of the test reliably expires mid-poll on any real (non-instant)
+ * run — this bit only surfaces once the suite runs against genuinely live,
+ * slow externals rather than a fast mocked backend.
+ */
+async function api<T>(page: Page, path: string): Promise<T> {
+  const token = await clerkToken(page);
   const res = await page.request.get(`${API_URL}${path}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -100,10 +110,9 @@ async function api<T>(page: Page, token: string, path: string): Promise<T> {
 }
 
 /** Oldest-first audit trail of one entity (the API pages newest-first). */
-async function auditFor(page: Page, token: string, entityType: string, entityId: string) {
+async function auditFor(page: Page, entityType: string, entityId: string) {
   const { items } = await api<{ items: AuditItem[] }>(
     page,
-    token,
     `/audit?entity_type=${entityType}&entity_id=${entityId}&limit=100`,
   );
   return items.reverse();
@@ -149,12 +158,11 @@ test.describe("planning pack §17 acceptance scenario", () => {
     const context = await authedContext(browser, "manager");
     const page = await context.newPage();
     await page.goto("/");
-    const token = await clerkToken(page);
 
     // Human-only prerequisites: both connections come from the app's OAuth
     // flows. Check before touching the sandbox so an unconnected tenant does
     // not leave orphans behind.
-    const { items: integrations } = await api<{ items: Integration[] }>(page, token, "/integrations");
+    const { items: integrations } = await api<{ items: Integration[] }>(page, "/integrations");
     const unconnected = ["qbo", "gmail"].filter(
       (provider) => integrations.find((i) => i.provider === provider)?.status !== "connected",
     );
@@ -167,7 +175,7 @@ test.describe("planning pack §17 acceptance scenario", () => {
     }
 
     const runStartedAt = Date.now();
-    const before = await api<{ recovered_cents: number }>(page, token, "/dashboard");
+    const before = await api<{ recovered_cents: number }>(page, "/dashboard");
     const amountCents = 100_000 + (Date.now() % 900_000); // $1,000.00–$9,999.99, unique per run
     const docNumber = stamp;
     let caseId = "";
@@ -182,23 +190,44 @@ test.describe("planning pack §17 acceptance scenario", () => {
         name: `${stamp} Co`,
         email: gmailAddress,
       });
+      // A prior, already-settled invoice+payment so diagnose_case_llm sees a
+      // real (if thin) payment track record rather than a blank-slate
+      // customer — a customer with zero history genuinely earns only
+      // moderate LLM confidence for "forgetfulness" (correctly below the
+      // tenant's floor), which starves this step of a diagnosed case to test.
+      state.made.historyInvoice = await createOverdueQboInvoice(state.session, {
+        customerId: state.made.customer.id,
+        docNumber: `${docNumber}-h`,
+        amountCents: 25_000,
+        txnDate: isoDate(-120),
+        dueDate: isoDate(-90),
+        poReference: `PO-${stamp}-hist`,
+      });
+      state.made.historyPayment = await createQboPayment(state.session, {
+        customerId: state.made.customer.id,
+        invoiceId: state.made.historyInvoice.id,
+        amountCents: 25_000,
+        txnDate: isoDate(-87), // paid 3 days after due — a normal, on-time payer
+      });
+
       state.made.invoice = await createOverdueQboInvoice(state.session, {
         customerId: state.made.customer.id,
         docNumber,
         amountCents,
         txnDate: isoDate(-60),
         dueDate: isoDate(-30),
+        poReference: `PO-${stamp}`,
       });
 
       const triggered = await page.request.post(`${API_URL}/integrations/qbo/sync`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${await clerkToken(page)}` },
       });
       expect(triggered.status(), await triggered.text()).toBe(202);
 
       await expect
         .poll(
           async () => {
-            const { items } = await api<{ items: CaseItem[] }>(page, token, "/cases");
+            const { items } = await api<{ items: CaseItem[] }>(page, "/cases");
             const mine = items.find((c) => c.invoice.number === docNumber);
             if (mine) caseId = mine.id;
             return mine?.state ?? null;
@@ -207,12 +236,12 @@ test.describe("planning pack §17 acceptance scenario", () => {
         )
         .not.toBeNull();
 
-      const detail = await api<CaseDetail>(page, token, `/cases/${caseId}`);
+      const detail = await api<CaseDetail>(page, `/cases/${caseId}`);
       expect(detail.invoice.amount_cents).toBe(amountCents);
       expect(detail.invoice.balance_cents).toBe(amountCents);
       expect(detail.customer.name).toBe(`${stamp} Co`);
 
-      const trail = await auditFor(page, token, "collection_case", caseId);
+      const trail = await auditFor(page, "collection_case", caseId);
       expect(trail.map((e) => e.action).slice(0, 2)).toEqual(["case_opened", "case_transition"]);
       expect(trail[0].after).toMatchObject({ state: "NEW", invoice_id: detail.invoice.id });
       expect(trail[1].before).toEqual({ state: "NEW" });
@@ -229,20 +258,20 @@ test.describe("planning pack §17 acceptance scenario", () => {
 
     await test.step("2. diagnosis lands: blocker + evidence links", async () => {
       await expect
-        .poll(async () => (await api<CaseDetail>(page, token, `/cases/${caseId}`)).blocker_type, {
+        .poll(async () => (await api<CaseDetail>(page, `/cases/${caseId}`)).blocker_type, {
           timeout: DIAGNOSE_MS,
           intervals: [5_000],
           message: "waiting for diagnose_case to write a blocker",
         })
         .not.toBeNull();
-      const detail = await api<CaseDetail>(page, token, `/cases/${caseId}`);
+      const detail = await api<CaseDetail>(page, `/cases/${caseId}`);
       expect(detail.blocker_confidence).toBeGreaterThan(0);
       expect(detail.evidence.length).toBeGreaterThan(0);
       for (const ref of detail.evidence) {
         expect(ref.entity).toBeTruthy();
         expect(ref.id).toBeTruthy();
       }
-      const trail = await auditFor(page, token, "collection_case", caseId);
+      const trail = await auditFor(page, "collection_case", caseId);
       const diagnosed = trail.find((e) => e.action === "case_diagnosed");
       expect(diagnosed?.actor_type).toBe("agent");
       expect(diagnosed?.after).toMatchObject({ blocker_type: detail.blocker_type });
@@ -257,13 +286,13 @@ test.describe("planning pack §17 acceptance scenario", () => {
 
     await test.step("3. draft in the approval queue; a human edits one word and sends; the edit diff is recorded", async () => {
       await expect
-        .poll(async () => (await api<CaseDetail>(page, token, `/cases/${caseId}`)).state, {
+        .poll(async () => (await api<CaseDetail>(page, `/cases/${caseId}`)).state, {
           timeout: DIAGNOSE_MS,
           intervals: [5_000],
           message: "waiting for draft_email to move the case to AWAITING_APPROVAL",
         })
         .toBe("AWAITING_APPROVAL");
-      const detail = await api<CaseDetail>(page, token, `/cases/${caseId}`);
+      const detail = await api<CaseDetail>(page, `/cases/${caseId}`);
       expect(detail.draft).not.toBeNull();
       outboundId = detail.draft!.communication_id;
       const draftBody = detail.draft!.draft_body;
@@ -283,13 +312,13 @@ test.describe("planning pack §17 acceptance scenario", () => {
       await expect(page.getByTestId(`approval-row-${caseId}`)).toHaveCount(0);
 
       await expect
-        .poll(async () => (await api<CaseDetail>(page, token, `/cases/${caseId}`)).state)
+        .poll(async () => (await api<CaseDetail>(page, `/cases/${caseId}`)).state)
         .toBe("CONTACTED");
-      const sent = await api<CaseDetail>(page, token, `/cases/${caseId}`);
+      const sent = await api<CaseDetail>(page, `/cases/${caseId}`);
       expect(sent.draft?.sent_body).toContain(marker);
       expect(sent.draft?.sent_body).not.toBe(sent.draft?.draft_body);
 
-      const decided = (await auditFor(page, token, "communication", outboundId)).find(
+      const decided = (await auditFor(page, "communication", outboundId)).find(
         (e) => e.action === "approval_decided",
       );
       expect(decided?.actor_type).toBe("user");
@@ -306,7 +335,7 @@ test.describe("planning pack §17 acceptance scenario", () => {
       const message = await pollForGmailMessage(docNumber, { after: sentAfter, timeoutMs: MAIL_ARRIVAL_MS });
       expect(message, "expected the sent email to arrive in the test mailbox").not.toBeNull();
       expect(message!.subject).toContain(docNumber);
-      const emailSent = (await auditFor(page, token, "communication", outboundId)).find(
+      const emailSent = (await auditFor(page, "communication", outboundId)).find(
         (e) => e.action === "email_sent",
       );
       expect(emailSent?.after?.gmail_message_id).toBeTruthy();
@@ -324,8 +353,7 @@ test.describe("planning pack §17 acceptance scenario", () => {
         .poll(
           async () => {
             const { items } = await api<{ items: AuditItem[] }>(
-              page,
-              token,
+      page,
               "/audit?entity_type=communication&limit=100",
             );
             const ingested = items.find(
@@ -345,14 +373,14 @@ test.describe("planning pack §17 acceptance scenario", () => {
 
     await test.step("5. reply classified PAYMENT_SCHEDULED; promise recorded with its date; case PROMISE_TO_PAY", async () => {
       await expect
-        .poll(async () => (await api<CaseDetail>(page, token, `/cases/${caseId}`)).state, {
+        .poll(async () => (await api<CaseDetail>(page, `/cases/${caseId}`)).state, {
           timeout: DIAGNOSE_MS,
           intervals: [5_000],
           message: "waiting for classify → route → record_promise",
         })
         .toBe("PROMISE_TO_PAY");
 
-      const inbound = await auditFor(page, token, "communication", inboundId);
+      const inbound = await auditFor(page, "communication", inboundId);
       const classified = inbound.find((e) => e.action === "reply_classified");
       expect(classified?.actor_type).toBe("agent");
       expect(classified?.after).toMatchObject({ classification: "PAYMENT_SCHEDULED" });
@@ -361,13 +389,12 @@ test.describe("planning pack §17 acceptance scenario", () => {
         case_id: caseId,
       });
       const { items: comms } = await api<{ items: Communication[] }>(
-        page,
-        token,
+      page,
         `/communications?case_id=${caseId}`,
       );
       expect(comms.find((c) => c.id === inboundId)?.classification).toBe("PAYMENT_SCHEDULED");
 
-      const caseTrail = await auditFor(page, token, "collection_case", caseId);
+      const caseTrail = await auditFor(page, "collection_case", caseId);
       const promised = caseTrail.find((e) => e.after?.event === "REPLY_PROMISE");
       expect(promised?.before).toEqual({ state: "CONTACTED" });
 
@@ -388,27 +415,27 @@ test.describe("planning pack §17 acceptance scenario", () => {
         txnDate: isoDate(1),
       });
       const triggered = await page.request.post(`${API_URL}/integrations/qbo/sync`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${await clerkToken(page)}` },
       });
       expect(triggered.status(), await triggered.text()).toBe(202);
 
       await expect
-        .poll(async () => (await api<CaseDetail>(page, token, `/cases/${caseId}`)).state, {
+        .poll(async () => (await api<CaseDetail>(page, `/cases/${caseId}`)).state, {
           timeout: PAYMENT_TO_CLOSE_MS,
           intervals: [15_000],
           message: "waiting for qbo_sync to import the payment and match_payments to close the case",
         })
         .toBe("CLOSED");
-      const closed = await api<CaseDetail>(page, token, `/cases/${caseId}`);
+      const closed = await api<CaseDetail>(page, `/cases/${caseId}`);
       expect(closed.invoice.balance_cents).toBe(0);
 
-      const { items: matched } = await api<{ items: MatchedPayment[] }>(page, token, "/payments/matched");
+      const { items: matched } = await api<{ items: MatchedPayment[] }>(page, "/payments/matched");
       const mine = matched.find((p) => p.invoice.number === docNumber);
       expect(mine, "the payment must be in the matched history").toBeTruthy();
       expect(mine!.matched_by).toBe("exact");
       expect(mine!.amount_cents).toBe(amountCents);
       paymentId = mine!.id;
-      const matchedEvent = (await auditFor(page, token, "payment", paymentId)).find(
+      const matchedEvent = (await auditFor(page, "payment", paymentId)).find(
         (e) => e.action === "payment_matched",
       );
       expect(matchedEvent?.after).toMatchObject({
@@ -426,9 +453,9 @@ test.describe("planning pack §17 acceptance scenario", () => {
     });
 
     await test.step("7. dashboard $ recovered increased by the invoice amount", async () => {
-      const after = await api<{ recovered_cents: number }>(page, token, "/dashboard");
+      const after = await api<{ recovered_cents: number }>(page, "/dashboard");
       expect(after.recovered_cents - before.recovered_cents).toBe(amountCents);
-      const attributed = (await auditFor(page, token, "collection_case", caseId)).find(
+      const attributed = (await auditFor(page, "collection_case", caseId)).find(
         (e) => e.action === "recovery_attributed",
       );
       expect(attributed?.after).toMatchObject({ recovered_cents: amountCents, payment_id: paymentId });
@@ -439,18 +466,18 @@ test.describe("planning pack §17 acceptance scenario", () => {
 
     await test.step("8. every §17 step is in GET /audit for the case", async () => {
       const promiseId = (
-        await api<{ items: AuditItem[] }>(page, token, "/audit?entity_type=promise_to_pay&limit=100")
+        await api<{ items: AuditItem[] }>(page, "/audit?entity_type=promise_to_pay&limit=100")
       ).items.find((e) => e.action === "promise_recorded" && e.after?.case_id === caseId)?.entity_id;
       expect(promiseId, "promise_recorded must name this case").toBeTruthy();
 
       // audit_log.id is a bigserial: within one transaction `at` ties and id orders.
       const events = (
         await Promise.all([
-          auditFor(page, token, "collection_case", caseId),
-          auditFor(page, token, "communication", outboundId),
-          auditFor(page, token, "communication", inboundId),
-          auditFor(page, token, "promise_to_pay", promiseId!),
-          auditFor(page, token, "payment", paymentId),
+          auditFor(page, "collection_case", caseId),
+          auditFor(page, "communication", outboundId),
+          auditFor(page, "communication", inboundId),
+          auditFor(page, "promise_to_pay", promiseId!),
+          auditFor(page, "payment", paymentId),
         ])
       )
         .flat()
@@ -504,7 +531,7 @@ test.describe("planning pack §17 acceptance scenario", () => {
       }
       // Both imports (invoice, then payment) left their sync trace too.
       const syncs = (
-        await api<{ items: AuditItem[] }>(page, token, "/audit?entity_type=integration&limit=100")
+        await api<{ items: AuditItem[] }>(page, "/audit?entity_type=integration&limit=100")
       ).items.filter((e) => e.action === "qbo_synced" && Date.parse(e.at) >= runStartedAt);
       expect(syncs.length).toBeGreaterThanOrEqual(2);
 

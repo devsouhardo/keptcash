@@ -157,6 +157,31 @@ def _primary_email(row: Mapping[str, object]) -> str | None:
     return _optional_text(email_ref.get("Address"))
 
 
+# Invoice has no top-level PO field. A PO number is carried in one of the
+# three LEGACY custom fields (Settings > Sales > Custom fields in the QBO
+# UI), keyed by DefinitionId "1"/"2"/"3" on the invoice's own CustomField
+# array — those are the only custom fields the Accounting API guarantees
+# back on a transaction (a company's newer, non-legacy custom fields never
+# appear in this response at all). A company with none of the three enabled
+# legitimately has no discoverable PO reference for any invoice.
+_LEGACY_CUSTOM_FIELD_IDS = frozenset({"1", "2", "3"})
+
+
+def _po_reference(row: Mapping[str, object]) -> str | None:
+    custom_fields = row.get("CustomField")
+    if not isinstance(custom_fields, list):
+        return None
+    for field in custom_fields:
+        if not isinstance(field, Mapping):
+            continue
+        if field.get("DefinitionId") not in _LEGACY_CUSTOM_FIELD_IDS:
+            continue
+        value = _optional_text(field.get("StringValue"))
+        if value is not None:
+            return value
+    return None
+
+
 def _invoice_values(
     row: Mapping[str, object],
 ) -> tuple[str, str, str, int, int, date, date, str | None, str]:
@@ -170,7 +195,7 @@ def _invoice_values(
     balance_cents = decimal_to_cents(row.get("Balance"))
     issued_date = _date(row.get("TxnDate"))
     due_date = _date(row.get("DueDate"))
-    po_reference = _optional_text(row.get("PONumber"))
+    po_reference = _po_reference(row)
     status = next(
         (
             _optional_text(row.get(field))

@@ -23,6 +23,25 @@ found by [[l3-conversation-engine]] while building #52/#53/#25: QBO customer syn
 threading) on real synced data. Next: the matcher (#31), which consumes the `payments.payload`
 linkage #45 mirrors.
 
+**2026-09-07 — real bug found+fixed in `_invoice_values`'s PO mapping, found only by a genuine
+live run.** `po_reference = row.get("PONumber")` read a field that does not exist anywhere on
+QBO's real Invoice entity — confirmed by a raw API call outside the app entirely (create an
+invoice with a top-level `PONumber`, it's silently dropped, never echoed back). Every invoice ever
+synced from the real sandbox therefore had `po_reference` permanently NULL regardless of whatever
+QuickBooks itself actually recorded — not a sandbox quirk, a code defect that would hit any real
+QBO company. [[l3-conversation-engine]]'s own `evidence/issue-44-live-sync.md` had already
+observed "all 31 invoices have po_reference IS NULL" and reasonably (but wrongly) attributed it to
+"the sandbox company sets no PO numbers" rather than the mapping itself being broken. Real PO
+numbers live in the invoice's `CustomField` array, keyed by `DefinitionId` "1"/"2"/"3" (the three
+QBO "legacy" custom fields — the only ones the Accounting API round-trips at all; newer
+Settings→Custom Fields entries never appear in the API response per Intuit's own docs). Fixed
+`_po_reference()` to read that array; live-verified the sandbox accepts a `CustomField` write to
+slot 1 via a direct API call even with the Settings-UI toggle for it switched off. Updated
+`test_qbo_sync.py`/`test_reconstruction.py`'s QBO mocks to the corrected shape (16/16 green,
+including a new negative case for a non-legacy `DefinitionId`); full backend suite 387
+passed/4 skipped, ruff clean. See [[l3-conversation-engine]]'s Timeline for the full live-§17
+run this was found during. Not yet committed.
+
 ## Backlog
 - [x] #113 — **PR #114**, merged (`dd88c5c`). Syncs QBO `Customer.PrimaryEmailAddr` into
       `contacts` (`is_billing = true`) via `_upsert_contact`, unique constraint (migration
@@ -70,6 +89,24 @@ CI job so an e2e type error fails a PR — `ci.yml` never typechecked `e2e/` and
 on push-to-main, which is how #77 landed red; wired `APP_ENCRYPTION_KEY` into Actions as a fresh
 key; and reconciled `docs/schema.sql` with migration 0005's `payments.payload`. Gate proven by
 injecting a deliberate TS2322 and watching it fail.
+2026-09-07 | live proof — [[l3-conversation-engine]] ran `qbo-sync.spec.ts` live against the
+connected dev tenant: `POST /integrations/qbo/sync` triggered a real run against the actual
+Intuit sandbox, completed with `last_error: null` and real `customers`/`invoices`/`payments`/
+`credit_notes` counts. First time this loop's live-sandbox connection has been driven end to end
+through the API (not just via a manual probe) since #45. No code changed.
+2026-09-07 | fixed `_po_reference()` — full detail in Current focus. `PONumber` (a field that
+never existed on a real Invoice) replaced with a read of the invoice's `CustomField` array,
+matching `DefinitionId` "1"/"2"/"3" (QBO's 3 legacy custom-field slots, the only ones the
+Accounting API returns for any transaction). Confirmed live: a raw create-invoice call with a
+top-level `PONumber` gets it silently dropped (never echoed back); a `CustomField` write to slot 1
+is accepted and echoed back correctly even though this sandbox's Settings > Sales has no custom
+field toggled on — the toggle only governs the QBO web UI's own form, not API read/write. Found
+while getting [[l3-conversation-engine]]'s live §17 acceptance run to actually pass — the bug
+meant every real invoice's diagnosis was silently short-circuited to the deterministic "missing_po"
+rule (`actor=system`) before the LLM path could ever run, on every real sandbox invoice regardless
+of whether it actually carried a PO. `test_qbo_sync.py`/`test_reconstruction.py` mocks corrected to
+the real `CustomField` shape; added a negative test for a non-legacy `DefinitionId` being ignored.
+16/16 green, full suite 387 passed/4 skipped, ruff clean. Not yet committed.
 2026-09-06 | #113 shipped — `_upsert_contact` reads QBO's `Customer.PrimaryEmailAddr`, writes a
 `contacts` row (`is_billing = true`) on an `ON CONFLICT (tenant_id, customer_id, email) DO UPDATE`
 that only ever refreshes `name` — `bounced_at` stays untouched across resync (proven directly: a

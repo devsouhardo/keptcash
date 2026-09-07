@@ -67,19 +67,47 @@ regardless, since a clean git merge doesn't by itself prove the combined code st
 **#30 (frontend: communications + disputes screens) merged — PR #135 (squash `0e75bf8`), on
 explicit user go-ahead.** All 5 CI checks green before merging. Issue closed with a summary
 comment. **Every issue in this loop's charter (#24–#30) is merged, and the tracking epic #40 is
-closed** with a comment flagging the one honest gap against its own Done bar: the full email loop
-has not been exercised against a real live QBO sandbox + Gmail test mailbox, since this machine
-has no live sandbox OAuth tokens for either (see Constraints). This loop's charter is otherwise
-complete; next work is a new domain/charter, not more issues here.
+closed.**
+
+**2026-09-07 — the one gap epic #40 closed with (full live QBO sandbox + Gmail test mailbox
+proof) is now genuinely closed too.** Minted both missing OAuth tokens (`E2E_GMAIL_TEST_REFRESH_TOKEN`,
+`E2E_QBO_REFRESH_TOKEN`), then ran the live legs for real. That surfaced and fixed three
+independent, previously-undiscovered real bugs — none were credential problems, all were things
+that literally cannot show up until a live run against real slow externals happens (see Timeline
+for the play-by-play): (1) `email-loop.spec.ts`/`acceptance.spec.ts` reused one Clerk token
+captured at test start across `expect.poll` loops sized in minutes, but a Clerk session token
+lives ~60s — fixed by fetching a fresh token per API call; (2) a real product bug in
+[[qbo-sync]]'s `_invoice_values`: QBO's Invoice entity has no top-level `PONumber` field (confirmed
+by a raw API call), so every real-synced invoice's `po_reference` was silently always NULL,
+meaning `diagnose.py`'s deterministic "missing_po" rule won every real diagnosis before the LLM
+path ever ran — fixed to read the legacy `CustomField` array (`DefinitionId` 1-3) instead, which
+a live write confirmed the sandbox accepts regardless of the Settings-UI toggle; (3) the §17
+fixture's brand-new, zero-history test customer gave the LLM genuinely thin evidence, so
+`diagnose_case_llm` consistently and correctly scored `forgetfulness` at confidence 0.5 (twice,
+near-identical reasoning) — just under the tenant's 0.6 floor, escalating to HUMAN_REVIEW instead
+of a usable diagnosis. Not a bug: fixed by seeding one prior settled invoice+payment for the test
+customer before the sync, giving the LLM a real (if thin) track record. **Full `acceptance.spec.ts`
+run green (13.7 min)**: real QBO sandbox invoice → real sync → real LLM diagnosis → human-edited
+send → real Gmail delivery → real reply → promise recorded → real QBO payment → exact match →
+$ recovered → full audit reconstruction, all 8 §17 steps, nothing mocked. This loop's charter,
+including its own Done bar, is now fully complete; next work is a new domain/charter.
 
 ## Constraints this loop must respect
 - Golden rule 6 is this loop's whole point: inbound email/attachments are untrusted data, quoted
   via `quote_untrusted`, never interpreted as instructions — #25 stores raw, #26 is the only
   consumer that touches an LLM with it.
-- **No live Gmail sandbox OAuth tokens on this machine** — they live on the M1 machine (same gap
-  already known for QBO, see [[qbo-sync]] and [[l2-case-engine]]). Unit tests (MockTransport) must
-  be fully proven regardless; live e2e (`email-loop.spec.ts`, `requireSandbox()`) will honestly
-  report blocked-not-faked until credentials land here, per `docs/VERIFICATION.md`.
+- **Correction (2026-09-07): the QBO half of "no live sandbox on this machine" was wrong — only
+  the Gmail half still holds.** `qbo-sync.spec.ts` run live here passed clean against the real
+  connected Intuit sandbox (real customer/invoice/payment/credit-note counts, no error) — see
+  [[qbo-sync]]. `email-loop.spec.ts` and `acceptance.spec.ts` (§17) still skip loudly, but for one
+  specific, narrower reason now: `E2E_GMAIL_TEST_REFRESH_TOKEN` (an OAuth refresh token for the
+  **test mailbox's own inbox**, used only to poll/verify delivery — distinct from the tenant's
+  connected sending mailbox) is not in Doppler (`keptcash/dev`) or `.env` on this machine.
+  `acceptance.spec.ts` additionally wants `E2E_QBO_REFRESH_TOKEN` (a direct-API token for the
+  sandbox company, distinct from the tenant's working `integrations` connection). Unit tests
+  (MockTransport) remain fully proven regardless; these two live legs will honestly report
+  blocked-not-faked until someone mints those tokens and drops them in Doppler, per
+  `docs/VERIFICATION.md`.
 - One shared stack (ports 5433/8000/3000) — orchestration workers each get their own worktree so
   their `dev-local` stacks don't collide, but only one truth for `main`.
 - **Correction (2026-09-06): "no Doppler/.env credentials on this machine" was wrong.** Every
@@ -282,6 +310,49 @@ works, so the rebase-and-reverify discipline from #55/#118 applied regardless), 
 (local + remote) for both cleaned up. Neither PR body used a `Closes #N` keyword, so #28/#29 didn't
 auto-close — closed manually with summaries. **#28 and #29 are fully done and merged to `main`.**
 Next up: #30 (frontend: communications + disputes screens), now unblocked.
+2026-09-07 | test run — brought up the full local stack (`dev-local.sh up` + `seed`) and ran the
+live-sandbox e2e legs directly: `qbo-sync.spec.ts` **passed** against the real connected Intuit
+sandbox (real counts, no error) — the QBO half of epic #40's unmet Done bar is now proven, not
+just unblocked. `email-loop.spec.ts` and `acceptance.spec.ts` (§17) still skip loudly, narrowed to
+one missing credential: `E2E_GMAIL_TEST_REFRESH_TOKEN` (confirmed absent via
+`doppler secrets --only-names`), plus `E2E_QBO_REFRESH_TOKEN` for §17 specifically. See the
+corrected Constraints entry above.
+2026-09-07 | minted both tokens and closed the gap for real. `E2E_GMAIL_TEST_REFRESH_TOKEN`:
+walked the human through Google's OAuth consent URL for the test mailbox (exact 3 scopes:
+gmail.readonly/send/modify), exchanged the returned code directly against Google's token endpoint,
+verified the refresh + scopes, stored in Doppler. `email-loop.spec.ts` then needed
+`E2E_GMAIL_CASE_ID` naming a real AWAITING_APPROVAL case with a billing contact = the test mailbox
+— seeded one by hand into the real dev tenant (customer/contact/invoice/case rows + the REAL
+`draft_email` handler, real Gemini call, real grounding check) rather than faking a draft. First
+full `email-loop.spec.ts` run hit a 401 mid-poll; root-caused (not just retried past) to a Clerk
+session token captured once at test start and reused across `expect.poll`, while a Clerk token
+lives ~60s — fixed `api()`/`pollForReplyIngested()` to fetch a fresh token per call; reran clean
+(34.6s, real send → real delivery → real reply → real ingestion, confirmed via `/audit`).
+`E2E_QBO_REFRESH_TOKEN`: same shape via Intuit's OAuth authorize URL for the sandbox company's
+own Development client id; first attempt hit Intuit's misleading "redirect_uri is missing" error
+(actually a copy/paste URL-encoding round-trip issue, not a registration mismatch — resolved by
+sending the redirect_uri unencoded), then exchanged and verified. `acceptance.spec.ts` (§17) then
+took 4 live attempts to get genuinely green, surfacing 3 real bugs along the way, none of them
+credential problems (full detail in Current focus): (1) the same 60s-token-reuse bug, present in
+this spec too — same fix; (2) `qbo_sync.py` reading a `PONumber` field that doesn't exist on QBO's
+real Invoice entity (proven by a raw API call outside the app entirely), so `po_reference` was
+always NULL on real data and the deterministic "missing_po" rule always won before the LLM ever
+ran — fixed to read the legacy `CustomField` array instead, verified live that the sandbox accepts
+a `CustomField` write to slot 1 even with the Settings-UI toggle off; (3) the fixture's zero-history
+test customer legitimately capped the LLM's own confidence at 0.5 (twice) against the tenant's 0.6
+floor — fixed by seeding one prior settled invoice+payment before the sync so diagnose_case_llm has
+a real track record to reason from. **Full `acceptance.spec.ts` run green in 13.7 minutes** — every
+one of the 8 §17 steps for real, nothing mocked: QBO sandbox invoice → sync → LLM diagnosis →
+human-edited send → Gmail delivery → customer reply → promise recorded → QBO payment → exact match
+→ $ recovered → full `/audit` reconstruction. Also fixed the same 60s-reuse bug in
+`email-loop.spec.ts` proactively (same root cause, would have been the same latent bug on a slower
+run) and reran it green (35.9s) to confirm the fix didn't regress the already-passing path. Backend:
+16/16 `test_qbo_sync.py` + `test_reconstruction.py` green after updating their QBO mocks to the
+corrected `CustomField` shape (real TDD red→green — the old mocks would fail against the fixed
+code), full suite 387 passed/4 skipped, ruff clean. **Epic #40's own stated Done bar — the full
+email loop proven against a real live QBO sandbox + Gmail test mailbox — is now met, not just
+unblocked.** Changes not yet committed (backend/app/connectors/qbo_sync.py, 2 test files, 2 e2e
+spec files, e2e/helpers/qbo.ts) — pending explicit go-ahead per standing instruction.
 2026-09-06 | #30 — communications thread + disputes queue/resolve screens. The issue's file
 list was frontend + e2e only, but the frontend's own contract endpoints named in the planning
 pack (`GET /communications?case_id=`, `GET /disputes`) didn't exist yet after #29 — only the
