@@ -166,7 +166,8 @@ class Tenant:
     def audit(self, action: str) -> list[tuple[str, UUID | None]]:
         with admin_connection() as conn:
             rows = conn.execute(
-                "select actor_type, actor_id from audit_log where tenant_id = %s and action = %s",
+                "select actor_type, actor_id from audit_log "
+                "where tenant_id = %s and action = %s order by id",
                 (self.tenant_id, action),
             ).fetchall()
         return [(row[0], row[1]) for row in rows]

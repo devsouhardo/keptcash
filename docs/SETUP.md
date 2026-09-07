@@ -11,6 +11,7 @@ external credentials is the long pole; start these on day one.
 | tmux | `brew install tmux` | package manager |
 | uv | `brew install uv` | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
 | pnpm | `brew install pnpm` | `corepack enable pnpm` |
+| psql | `brew install libpq` (keg-only — put `/opt/homebrew/opt/libpq/bin` on PATH) | `pacman -S postgresql-libs` / `apt install postgresql-client` |
 
 First, on any new machine: `scripts/dev-local.sh doctor` — verifies every tool,
 version, and the Docker architecture, with a fix hint per miss.
