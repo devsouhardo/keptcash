@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from .audit import router as audit_router
 from .auth import CurrentUser, current_user
 from .connectors.gmail import router as gmail_router
+from .connectors.nylas import router as nylas_router
 from .connectors.qbo import router as qbo_router
 from .db import db_ok
 from .metrics import DSO_PERIOD_DAYS, InvoiceRow, dashboard_metrics
@@ -24,6 +25,7 @@ app = FastAPI(title="Keptcash API")
 app.include_router(audit_router)
 app.include_router(qbo_router)
 app.include_router(gmail_router)
+app.include_router(nylas_router)
 app.include_router(webhook_router)
 app.include_router(invoices_router)
 app.include_router(cases_router)

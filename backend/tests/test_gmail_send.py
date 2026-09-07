@@ -262,6 +262,7 @@ def test_send_email_headers_are_correct_and_id_stored_only_after_200(
     assert actions[-1][1] == {
         "gmail_message_id": "gmail-msg-abc",
         "gmail_thread_id": "gmail-msg-abc",
+        "mail_provider": "gmail",
         "domain": "acme-co.example",
     }
 

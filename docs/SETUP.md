@@ -78,6 +78,12 @@ QBO_REDIRECT_URI=http://localhost:8000/integrations/qbo/callback
 ALLOW_PRODUCTION_QBO=0    # production remains blocked unless explicitly set to 1
 GOOGLE_CLIENT_ID=         GOOGLE_CLIENT_SECRET=
 GMAIL_REDIRECT_URI=http://localhost:8000/integrations/gmail/callback
+NYLAS_API_KEY=              # Nylas mail provider (#140): tenant Gmail/Outlook via Nylas hosted OAuth, or Nylas-hosted Agent Accounts
+NYLAS_CLIENT_ID=
+NYLAS_API_URI=https://api.us.nylas.com   # api.eu.nylas.com for EU applications
+NYLAS_REDIRECT_URI=http://localhost:8000/integrations/nylas/callback
+NYLAS_WEBHOOK_SECRET=       # from the webhook you register for POST /webhooks/nylas (message.created)
+NYLAS_AGENT_DOMAIN=         # a domain registered in the Nylas dashboard, e.g. keptcash.nylas.email
 GOOGLE_CLOUD_PROJECT=     GOOGLE_CLOUD_LOCATION=    GOOGLE_SERVICE_ACCOUNT_JSON=   LLM_MODEL_DIAGNOSIS= LLM_MODEL_CLASSIFY= LLM_MODEL_DRAFT= LLM_MODEL_EXTRACT=
 OPENAI_API_KEY=           # embeddings only (pgai vectorizer worker); the LLM is Gemini
 APP_ENCRYPTION_KEY=       # OAuth token encryption at rest

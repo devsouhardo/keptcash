@@ -42,10 +42,11 @@ from uuid import UUID
 import httpx
 import psycopg
 
-from ..audit import audit
-from ..documents import ingest_attachment
-from ..queue import Job, enqueue
+from ..queue import Job
 from .gmail import GmailRequestError, gmail_access_token
+from .inbound import ATTACHMENT_PLACEHOLDER, already_stored, store_inbound
+
+__all__ = ["ATTACHMENT_PLACEHOLDER", "gmail_poll"]
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +57,6 @@ GMAIL_MESSAGES_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
 # auditable HTTP path (mirrors gmail.py / gmail_send.py / gmail_bounce.py).
 _http_transport: httpx.BaseTransport | None = None
 
-ATTACHMENT_PLACEHOLDER = "email attachment stored; content extraction deferred (#33)"
 
 
 class GmailReplyError(GmailRequestError):
@@ -168,28 +168,6 @@ def _owned_threads(conn: psycopg.Connection[Any], tenant_id: UUID) -> list[tuple
     return [(row[0], row[1]) for row in rows]
 
 
-def _already_stored(conn: psycopg.Connection[Any], tenant_id: UUID, message_id: str) -> bool:
-    row = conn.execute(
-        "select 1 from communications where tenant_id = %s and gmail_message_id = %s",
-        (tenant_id, message_id),
-    ).fetchone()
-    return row is not None
-
-
-def _customer_for_case(conn: psycopg.Connection[Any], tenant_id: UUID, case_id: UUID) -> UUID:
-    row = conn.execute(
-        """
-        select i.customer_id
-        from collection_cases cc
-        join invoices i on i.id = cc.invoice_id
-        where cc.id = %s and cc.tenant_id = %s
-        """,
-        (case_id, tenant_id),
-    ).fetchone()
-    assert row is not None
-    return row[0]
-
-
 def _get_thread(client: httpx.Client, thread_id: str) -> dict[str, Any]:
     try:
         response = client.get(f"{GMAIL_THREADS_URL}/{thread_id}", params={"format": "full"})
@@ -216,57 +194,22 @@ def _store_inbound(
     case_id: UUID,
     message: Mapping[str, Any],
 ) -> None:
+    """Fetch what Gmail holds for the message, then store it the shared way."""
+
     message_id = message["id"]
     raw_payload = message.get("payload")
     payload: Mapping[str, Any] = raw_payload if isinstance(raw_payload, Mapping) else {}
-
-    body = _message_text(payload)
-    row = conn.execute(
-        """
-        insert into communications (tenant_id, case_id, direction, gmail_message_id, sent_body)
-        values (%s, %s, 'inbound', %s, %s)
-        returning id
-        """,
-        (tenant_id, case_id, message_id, body),
-    ).fetchone()
-    assert row is not None
-    comm_id = row[0]
-
-    attachments = _attachments(payload)
-    if attachments:
-        customer_id = _customer_for_case(conn, tenant_id, case_id)
-        for filename, attachment_id in attachments:
-            blob = fetch_attachment(client, message_id, attachment_id)
-            if blob is not None:
-                ingest_attachment(conn, tenant_id, customer_id, case_id, filename, blob)
-                continue
-            conn.execute(
-                """
-                insert into documents (tenant_id, customer_id, case_id, source, filename, content)
-                values (%s, %s, %s, 'email_attachment', %s, %s)
-                """,
-                (tenant_id, customer_id, case_id, filename, ATTACHMENT_PLACEHOLDER),
-            )
-
-    audit(
+    attachments = [
+        (filename, fetch_attachment(client, message_id, attachment_id))
+        for filename, attachment_id in _attachments(payload)
+    ]
+    store_inbound(
         conn,
-        "system",
-        None,
-        "reply_ingested",
-        "communication",
-        comm_id,
-        after={
-            "gmail_message_id": message_id,
-            "case_id": str(case_id),
-            "attachments": [filename for filename, _ in attachments],
-        },
-    )
-
-    enqueue(
-        conn,
-        "classify_reply",
-        {"case_id": str(case_id), "communication_id": str(comm_id)},
         tenant_id,
+        case_id,
+        message_id=message_id,
+        body=_message_text(payload),
+        attachments=attachments,
     )
 
 
@@ -302,6 +245,6 @@ def gmail_poll(conn: psycopg.Connection[Any], job: Job) -> None:
                 message_id = message.get("id")
                 if not isinstance(message_id, str) or not message_id:
                     continue
-                if _already_stored(conn, tenant_id, message_id):
+                if already_stored(conn, tenant_id, message_id):
                     continue
                 _store_inbound(conn, client, tenant_id, case_id, message)

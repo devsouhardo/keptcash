@@ -42,6 +42,7 @@ import psycopg
 from ..audit import audit
 from ..queue import Job
 from .gmail import GmailRequestError, gmail_access_token
+from .nylas import nylas_grant, send_via_nylas
 
 logger = logging.getLogger(__name__)
 
@@ -155,6 +156,39 @@ def _raw_message(to: str, subject: str, body: str) -> str:
     return base64.urlsafe_b64encode(message.as_bytes()).decode()
 
 
+def _send_via_gmail(
+    tenant_id: UUID, recipient: str, subject: str, body: str
+) -> tuple[str, str | None]:
+    """Call Gmail's users.messages.send; returns (message_id, thread_id)."""
+
+    raw = _raw_message(recipient, subject, body)
+    access_token = gmail_access_token(tenant_id)
+    try:
+        with httpx.Client(transport=_http_transport, timeout=10.0) as client:
+            response = client.post(
+                GMAIL_SEND_URL,
+                json={"raw": raw},
+                headers={
+                    "Authorization": f"Bearer {access_token}",
+                    "Accept": "application/json",
+                },
+            )
+    except httpx.HTTPError as exc:
+        raise GmailSendError("Gmail send request failed") from exc
+
+    if response.status_code != 200:
+        raise GmailSendError(f"Gmail rejected the send (status {response.status_code})")
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise GmailSendError("Gmail send returned invalid JSON") from exc
+    message_id = payload.get("id") if isinstance(payload, dict) else None
+    thread_id = payload.get("threadId") if isinstance(payload, dict) else None
+    if not isinstance(message_id, str) or not message_id:
+        raise GmailSendError("Gmail send response omitted a message id")
+    return message_id, thread_id if isinstance(thread_id, str) else None
+
+
 def send_email(conn: psycopg.Connection[Any], job: Job) -> None:
     tenant_id = job.tenant_id
     case_id = UUID(str(job.payload["case_id"]))
@@ -195,36 +229,21 @@ def send_email(conn: psycopg.Connection[Any], job: Job) -> None:
         return
 
     subject, body = _split_subject_and_body(sent_body)
-    raw = _raw_message(recipient, subject, body)
 
-    access_token = gmail_access_token(tenant_id)
-    try:
-        with httpx.Client(transport=_http_transport, timeout=10.0) as client:
-            response = client.post(
-                GMAIL_SEND_URL,
-                json={"raw": raw},
-                headers={
-                    "Authorization": f"Bearer {access_token}",
-                    "Accept": "application/json",
-                },
-            )
-    except httpx.HTTPError as exc:
-        raise GmailSendError("Gmail send request failed") from exc
-
-    if response.status_code != 200:
-        raise GmailSendError(f"Gmail rejected the send (status {response.status_code})")
-    try:
-        payload = response.json()
-    except ValueError as exc:
-        raise GmailSendError("Gmail send returned invalid JSON") from exc
-    message_id = payload.get("id") if isinstance(payload, dict) else None
-    thread_id = payload.get("threadId") if isinstance(payload, dict) else None
-    if not isinstance(message_id, str) or not message_id:
-        raise GmailSendError("Gmail send response omitted a message id")
+    # A connected Nylas grant (the tenant's own mailbox through Nylas, or a
+    # Nylas-hosted one) wins over a Gmail connection: it is the newer, explicit
+    # choice and needs no Google token of ours.
+    grant = nylas_grant(conn, tenant_id)
+    if grant is not None:
+        message_id, thread_id = send_via_nylas(grant, to=recipient, subject=subject, body=body)
+        mail_provider = "nylas"
+    else:
+        message_id, thread_id = _send_via_gmail(tenant_id, recipient, subject, body)
+        mail_provider = "gmail"
 
     conn.execute(
-        "update communications set gmail_message_id = %s where id = %s",
-        (message_id, comm_id),
+        "update communications set gmail_message_id = %s, thread_id = %s where id = %s",
+        (message_id, thread_id, comm_id),
     )
     audit(
         conn,
@@ -236,6 +255,7 @@ def send_email(conn: psycopg.Connection[Any], job: Job) -> None:
         after={
             "gmail_message_id": message_id,
             "gmail_thread_id": thread_id,
+            "mail_provider": mail_provider,
             "domain": domain,
         },
     )

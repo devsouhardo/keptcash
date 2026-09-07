@@ -45,7 +45,7 @@ create table users (
 create table integrations (
   id            uuid primary key default gen_random_uuid(),
   tenant_id     uuid not null references tenants(id),
-  provider      text not null check (provider in ('qbo','gmail')),
+  provider      text not null check (provider in ('qbo','gmail','nylas')),
   oauth_tokens  bytea not null,                -- encrypted at rest
   status        text not null check (status in ('connected','error','revoked')),
   last_sync_at  timestamptz,
@@ -170,7 +170,8 @@ create table communications (
   tenant_id     uuid not null references tenants(id),
   case_id       uuid not null references collection_cases(id),
   direction     text not null check (direction in ('outbound','inbound')),
-  gmail_message_id text,
+  gmail_message_id text,                       -- provider message id (Gmail or Nylas)
+  thread_id     text,                          -- provider thread id (Nylas; Gmail uses the send's own id)
   draft_body    text,                          -- what the AI wrote
   sent_body     text,                          -- what the human sent; diff = edit signal
   classification text,                         -- PROMISE / DISPUTE / DOC_REQUEST / ...

@@ -15,6 +15,7 @@ from .ai.classify import classify_reply
 from .connectors.gmail_bounce import scan_bounces
 from .connectors.gmail_replies import gmail_poll
 from .connectors.gmail_send import send_email
+from .connectors.nylas import nylas_poll
 from .connectors.qbo_sync import qbo_sync
 from .engine.cadence import run_cadence
 from .engine.diagnose import diagnose_case, diagnose_case_llm
@@ -40,6 +41,7 @@ HANDLERS: dict[str, Handler] = {
     "send_email": send_email,
     "scan_bounces": scan_bounces,
     "gmail_poll": gmail_poll,
+    "nylas_poll": nylas_poll,
     "classify_reply": classify_reply,
     "route_reply": route_reply,
     "flag_dispute": flag_dispute,
@@ -52,6 +54,7 @@ RECURRING: dict[str, timedelta] = {
     "open_cases": timedelta(minutes=10),
     "scan_bounces": timedelta(minutes=10),
     "gmail_poll": timedelta(minutes=2),
+    "nylas_poll": timedelta(minutes=2),
     "watch_promises": timedelta(days=1),
     "run_cadence": timedelta(hours=1),
     "match_payments": timedelta(minutes=5),
