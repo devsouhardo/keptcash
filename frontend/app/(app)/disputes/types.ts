@@ -1,4 +1,4 @@
-export type DisputeItem = {
+type DisputeItem = {
   id: string;
   case_id: string;
   reason_claimed: string;
@@ -12,9 +12,9 @@ export type DisputeItem = {
 
 export type DisputesResponse = { items: DisputeItem[] };
 
-export type PriorCommunication = { id: string; direction: string; body: string; occurred_at: string | null };
+type PriorCommunication = { id: string; direction: string; body: string; occurred_at: string | null };
 
-export type DisputeContext = {
+type DisputeContext = {
   invoice: {
     id: string;
     number: string;

@@ -13,7 +13,7 @@ export type CaseState = (typeof CASE_STATES)[number];
 
 export type EvidenceRef = { entity: string; id: string; field: string; note: string };
 
-export type CaseItem = {
+type CaseItem = {
   id: string;
   state: CaseState;
   blocker_type: string | null;
@@ -38,7 +38,7 @@ export type CaseItem = {
 
 export type CasesResponse = { items: CaseItem[]; counts: Partial<Record<CaseState, number>> };
 
-export type CaseDraft = {
+type CaseDraft = {
   communication_id: string;
   draft_body: string;
   sent_body: string | null;

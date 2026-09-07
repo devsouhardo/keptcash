@@ -1,7 +1,7 @@
-import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
+import { deleteSeededCustomers, sql } from "../helpers/db";
 import { API_URL } from "../helpers/env";
-import { authedContext } from "../helpers/session";
+import { authedContext, clerkToken } from "../helpers/session";
 
 /**
  * Analytics screen (#64): the numbers on screen are the numbers `GET /analytics`
@@ -12,7 +12,6 @@ import { authedContext } from "../helpers/session";
  * with recovered cents inside the 12-week window, plus two sent drafts (one
  * verbatim, one edited) so recovered total and edit rate are both non-trivial.
  */
-const DB_URL = process.env.E2E_DATABASE_URL ?? "postgresql://app:app@localhost:5433/keptcash";
 
 type Analytics = {
   recovered_cents: number;
@@ -30,27 +29,6 @@ function usd(cents: number): string {
 }
 function pct(rate: number): string {
   return `${(rate * 100).toFixed(1)}%`;
-}
-
-function sql(query: string): string {
-  return execFileSync("psql", [DB_URL, "-Atq", "-v", "ON_ERROR_STOP=1", "-c", query], {
-    encoding: "utf8",
-  }).trim();
-}
-
-async function clerkToken(page: Page): Promise<string> {
-  await page.waitForFunction(() => {
-    const w = window as unknown as { Clerk?: { session?: unknown } };
-    return Boolean(w.Clerk?.session);
-  });
-  const token = await page.evaluate(async () => {
-    const w = window as unknown as {
-      Clerk?: { session?: { getToken(): Promise<string | null> } };
-    };
-    return (await w.Clerk?.session?.getToken()) ?? null;
-  });
-  expect(token, "expected a Clerk session token").toBeTruthy();
-  return token as string;
 }
 
 async function api<T>(page: Page, token: string, path: string): Promise<T> {
@@ -98,13 +76,7 @@ test.describe("analytics", () => {
   });
 
   test.afterAll(() => {
-    if (!seed.caseId) return;
-    sql(
-      `delete from communications where case_id = '${seed.caseId}';
-       delete from collection_cases where id = '${seed.caseId}';
-       delete from invoices where id = '${seed.invoiceId}';
-       delete from customers where id = '${seed.customerId}';`,
-    );
+    if (seed.customerId) deleteSeededCustomers([seed.customerId]);
   });
 
   test("recovered total, rates, weekly series and cases by state match GET /analytics", async ({

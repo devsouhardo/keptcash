@@ -8,7 +8,7 @@ import invoiceStyles from "../invoices/invoices.module.css";
 import { matchPayment } from "./actions";
 import styles from "./payments.module.css";
 
-export type Candidate = { id: string; number: string; balance_cents: number; due_date: string };
+type Candidate = { id: string; number: string; balance_cents: number; due_date: string };
 export type UnmatchedPayment = {
   id: string;
   amount_cents: number;

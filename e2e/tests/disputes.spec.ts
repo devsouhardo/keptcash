@@ -1,7 +1,7 @@
-import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
+import { deleteSeededCustomers, sql } from "../helpers/db";
 import { API_URL } from "../helpers/env";
-import { authedContext } from "../helpers/session";
+import { authedContext, clerkToken } from "../helpers/session";
 
 /**
  * Disputes screen (#30): the open-disputes queue, prepared side-by-side
@@ -11,23 +11,19 @@ import { authedContext } from "../helpers/session";
  * with an open dispute row (unique `e2e-<ts>` tag), so the queue is never
  * empty and never depends on the real reply pipeline having run.
  */
-const DATABASE_URL = process.env.DATABASE_URL ?? "postgresql://app:app@localhost:5433/keptcash";
 
 type CaseDetail = { id: string; state: string };
 type Dispute = { id: string; case_id: string; resolution: string | null; outcome_amount_cents: number | null };
 
-function sql(statements: string): void {
-  execFileSync("psql", [DATABASE_URL, "-Atq", "-v", "ON_ERROR_STOP=1", "-c", statements], {
-    encoding: "utf8",
-  });
-}
-
 type Seed = { caseId: string; disputeId: string; reason: string };
+
+const seeded: string[] = [];
 
 /** One customer, one invoice, one case seeded straight into DISPUTED with an open dispute. */
 function seedDispute(tenantId: string): Seed {
   const tag = `e2e-${Date.now()}`;
   const customerId = crypto.randomUUID();
+  seeded.push(customerId);
   const invoiceId = crypto.randomUUID();
   const caseId = crypto.randomUUID();
   const disputeId = crypto.randomUUID();
@@ -45,21 +41,6 @@ function seedDispute(tenantId: string): Seed {
     values ('${disputeId}', '${tenantId}', '${caseId}', '${reason}');
   `);
   return { caseId, disputeId, reason };
-}
-
-async function clerkToken(page: Page): Promise<string> {
-  await page.waitForFunction(() => {
-    const w = window as unknown as { Clerk?: { session?: unknown } };
-    return Boolean(w.Clerk?.session);
-  });
-  const token = await page.evaluate(async () => {
-    const w = window as unknown as {
-      Clerk?: { session?: { getToken(): Promise<string | null> } };
-    };
-    return (await w.Clerk?.session?.getToken()) ?? null;
-  });
-  expect(token, "expected a Clerk session token").toBeTruthy();
-  return token as string;
 }
 
 async function api<T>(page: Page, token: string, path: string): Promise<T> {
@@ -80,6 +61,8 @@ async function signedIn(browser: Parameters<typeof authedContext>[0], role: "sta
 }
 
 test.describe("disputes", () => {
+  test.afterAll(() => deleteSeededCustomers(seeded));
+
   test("staff sees the seeded dispute read-only; no resolve form", async ({ browser }) => {
     const { context, page, tenantId } = await signedIn(browser, "staff");
     const s = seedDispute(tenantId);

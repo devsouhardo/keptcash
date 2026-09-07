@@ -1,7 +1,7 @@
-import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
+import { sql } from "../helpers/db";
 import { API_URL } from "../helpers/env";
-import { authedContext } from "../helpers/session";
+import { authedContext, clerkToken } from "../helpers/session";
 
 /**
  * Audit log screen (manager+) and the case's "Agent activity" tab (#65).
@@ -11,7 +11,6 @@ import { authedContext } from "../helpers/session";
  * flow creates agent runs without a live LLM. Rows carry a sentinel that must
  * never reach the screen: the whitelist is proven by its absence.
  */
-const DB_URL = process.env.E2E_DATABASE_URL ?? "postgresql://app:app@localhost:5433/keptcash";
 const SENTINEL = "NEVER-SHOWN-RATIONALE";
 
 const RUN_FIELDS = [
@@ -32,27 +31,6 @@ const RUN_FIELDS = [
 type AuditItem = { id: number; action: string; entity_type: string; entity_id: string };
 type AuditResponse = { items: AuditItem[]; next_cursor: string | null };
 type AgentRunsResponse = { items: Array<Record<string, unknown> & { actions: Record<string, unknown>[] }> };
-
-function sql(query: string): string {
-  return execFileSync("psql", [DB_URL, "-Atq", "-v", "ON_ERROR_STOP=1", "-c", query], {
-    encoding: "utf8",
-  }).trim();
-}
-
-async function clerkToken(page: Page): Promise<string> {
-  await page.waitForFunction(() => {
-    const w = window as unknown as { Clerk?: { session?: unknown } };
-    return Boolean(w.Clerk?.session);
-  });
-  const token = await page.evaluate(async () => {
-    const w = window as unknown as {
-      Clerk?: { session?: { getToken(): Promise<string | null> } };
-    };
-    return (await w.Clerk?.session?.getToken()) ?? null;
-  });
-  expect(token, "expected a Clerk session token").toBeTruthy();
-  return token as string;
-}
 
 async function api<T>(page: Page, token: string, path: string): Promise<T> {
   const res = await page.request.get(`${API_URL}${path}`, {

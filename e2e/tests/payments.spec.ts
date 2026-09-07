@@ -1,7 +1,7 @@
-import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
+import { deleteSeededCustomers, sql } from "../helpers/db";
 import { API_URL } from "../helpers/env";
-import { authedContext } from "../helpers/session";
+import { authedContext, clerkToken } from "../helpers/session";
 
 /**
  * Payments screen (#63): the unmatched queue with candidate invoices inline,
@@ -12,7 +12,6 @@ import { authedContext } from "../helpers/session";
  * exact matcher (#58) cannot steal the payment: two open invoices with the
  * same balance, or a partial amount, are exactly what it leaves for a human.
  */
-const DATABASE_URL = process.env.DATABASE_URL ?? "postgresql://app:app@localhost:5433/keptcash";
 
 type Candidate = { id: string; number: string; balance_cents: number; due_date: string };
 type Unmatched = {
@@ -28,22 +27,19 @@ function usd(cents: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 }
 
-function sql(statements: string): void {
-  execFileSync("psql", [DATABASE_URL, "-Atq", "-v", "ON_ERROR_STOP=1", "-c", statements], {
-    encoding: "utf8",
-  });
-}
-
 type Seed = {
   customerName: string;
   paymentId: string;
   invoices: Array<{ id: string; number: string; caseId: string }>;
 };
 
+const seeded: string[] = [];
+
 /** One customer, one open invoice (with a NEW case) per balance, one unmatched payment. */
 function seed(tenantId: string, balances: number[], amountCents: number): Seed {
   const tag = `e2e-${Date.now()}`;
   const customerId = crypto.randomUUID();
+  seeded.push(customerId);
   const paymentId = crypto.randomUUID();
   const invoices = balances.map((_, i) => ({
     id: crypto.randomUUID(),
@@ -72,21 +68,6 @@ function seed(tenantId: string, balances: number[], amountCents: number): Seed {
   return { customerName: `${tag} Co`, paymentId, invoices };
 }
 
-async function clerkToken(page: Page): Promise<string> {
-  await page.waitForFunction(() => {
-    const w = window as unknown as { Clerk?: { session?: unknown } };
-    return Boolean(w.Clerk?.session);
-  });
-  const token = await page.evaluate(async () => {
-    const w = window as unknown as {
-      Clerk?: { session?: { getToken(): Promise<string | null> } };
-    };
-    return (await w.Clerk?.session?.getToken()) ?? null;
-  });
-  expect(token, "expected a Clerk session token").toBeTruthy();
-  return token as string;
-}
-
 async function api<T>(page: Page, token: string, path: string): Promise<T> {
   const res = await page.request.get(`${API_URL}${path}`, {
     headers: { Authorization: `Bearer ${token}` },
@@ -105,6 +86,8 @@ async function signedIn(browser: Parameters<typeof authedContext>[0]) {
 }
 
 test.describe("payments", () => {
+  test.afterAll(() => deleteSeededCustomers(seeded));
+
   test("ambiguous payment lists its candidates; picking one closes the case (full match)", async ({
     browser,
   }) => {

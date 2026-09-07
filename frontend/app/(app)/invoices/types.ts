@@ -1,8 +1,8 @@
 export type Bucket = "0-30" | "31-60" | "61-90" | "90+";
 
-// Null until #16 (blocker diagnosis) / #19 (case engine) land — the API
-// always sends the key, the UI always renders an em-dash placeholder for it.
-export type InvoiceListItem = {
+// `blocker` / `case_state` come from the invoice's collection case; null (and an
+// em-dash on screen) when no case has been opened for it yet.
+type InvoiceListItem = {
   id: string;
   number: string;
   customer_name: string;
@@ -21,7 +21,7 @@ export type InvoicesResponse = {
   next_cursor: string | null;
 };
 
-export type TimelineEvent = {
+type TimelineEvent = {
   at: string;
   kind: string;
   summary: string;

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { API_URL } from "../helpers/env";
-import { authedContext } from "../helpers/session";
+import { authedContext, clerkToken } from "../helpers/session";
 
 type CaseItem = {
   id: string;
@@ -14,21 +14,6 @@ type CaseDetail = CaseItem & {
 
 function usd(cents: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
-}
-
-async function clerkToken(page: Page): Promise<string> {
-  await page.waitForFunction(() => {
-    const w = window as unknown as { Clerk?: { session?: unknown } };
-    return Boolean(w.Clerk?.session);
-  });
-  const token = await page.evaluate(async () => {
-    const w = window as unknown as {
-      Clerk?: { session?: { getToken(): Promise<string | null> } };
-    };
-    return (await w.Clerk?.session?.getToken()) ?? null;
-  });
-  expect(token, "expected a Clerk session token").toBeTruthy();
-  return token as string;
 }
 
 async function api<T>(page: Page, token: string, path: string): Promise<T> {

@@ -17,7 +17,7 @@ import {
   type QboArtifacts,
   type QboSession,
 } from "../helpers/qbo";
-import { authedContext } from "../helpers/session";
+import { authedContext, clerkToken } from "../helpers/session";
 
 /**
  * Planning pack §17, verbatim, against the REAL QuickBooks sandbox and the
@@ -89,21 +89,6 @@ function isoDate(daysFromToday: number): string {
   const d = new Date();
   d.setUTCDate(d.getUTCDate() + daysFromToday);
   return d.toISOString().slice(0, 10);
-}
-
-async function clerkToken(page: Page): Promise<string> {
-  await page.waitForFunction(() => {
-    const w = window as unknown as { Clerk?: { session?: unknown } };
-    return Boolean(w.Clerk?.session);
-  });
-  const token = await page.evaluate(async () => {
-    const w = window as unknown as {
-      Clerk?: { session?: { getToken(): Promise<string | null> } };
-    };
-    return (await w.Clerk?.session?.getToken()) ?? null;
-  });
-  expect(token, "expected a Clerk session token").toBeTruthy();
-  return token as string;
 }
 
 async function api<T>(page: Page, token: string, path: string): Promise<T> {

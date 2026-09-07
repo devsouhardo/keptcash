@@ -177,7 +177,3 @@ def retry_or_fail(
             after={"status": "failed", "attempts": job.attempts, "last_error": last_error},
         )
 
-
-# Explicit aliases keep the queue API easy to discover for worker callers.
-complete = mark_done
-fail_or_retry = retry_or_fail

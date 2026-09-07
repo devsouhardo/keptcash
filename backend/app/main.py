@@ -1,6 +1,8 @@
 from datetime import UTC, date, datetime
 
-from fastapi import Depends, FastAPI
+import psycopg
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from .audit import router as audit_router
 from .auth import CurrentUser, current_user
@@ -30,6 +32,13 @@ app.include_router(disputes_router)
 app.include_router(payments_router)
 app.include_router(analytics_router)
 app.include_router(agent_runs_router)
+
+
+@app.exception_handler(psycopg.DataError)
+def bad_input(_: Request, exc: psycopg.DataError) -> JSONResponse:
+    """psycopg rejects some inputs client-side (a NUL byte in text, an out-of-range int)
+    before any SQL runs; that is the caller's bad input, not a server fault."""
+    return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 
 @app.get("/healthz")

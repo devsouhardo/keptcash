@@ -1,4 +1,4 @@
-export type Communication = {
+type Communication = {
   id: string;
   direction: "outbound" | "inbound";
   gmail_message_id: string | null;
@@ -12,7 +12,7 @@ export type Communication = {
   edited: boolean;
 };
 
-export type Attachment = {
+type Attachment = {
   id: string;
   filename: string | null;
   doc_type: string | null;

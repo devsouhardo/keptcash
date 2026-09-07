@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { API_URL } from "../helpers/env";
-import { authedContext } from "../helpers/session";
+import { authedContext, clerkToken } from "../helpers/session";
 
 type InvoiceListItem = {
   id: string;
@@ -29,22 +29,6 @@ type InvoiceDetail = InvoiceListItem & {
 // should catch a bug in that util, not launder it through a shared function.
 function usd(cents: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
-}
-
-async function clerkToken(page: Page): Promise<string> {
-  // Clerk hydrates client-side; the session is not on window immediately.
-  await page.waitForFunction(() => {
-    const w = window as unknown as { Clerk?: { session?: unknown } };
-    return Boolean(w.Clerk?.session);
-  });
-  const token = await page.evaluate(async () => {
-    const w = window as unknown as {
-      Clerk?: { session?: { getToken(): Promise<string | null> } };
-    };
-    return (await w.Clerk?.session?.getToken()) ?? null;
-  });
-  expect(token, "expected a Clerk session token").toBeTruthy();
-  return token as string;
 }
 
 async function fetchInvoices(page: Page, token: string): Promise<InvoiceListItem[]> {
@@ -94,11 +78,10 @@ test.describe("invoices", () => {
         // through independent formatting — not a hand-typed fixture.
         await expect(page.getByTestId(`amount-${item.id}`)).toHaveText(usd(item.amount_cents));
         await expect(page.getByTestId(`balance-${item.id}`)).toHaveText(usd(item.balance_cents));
-        // Blocker/case state land with #16/#19 — the API sends null and the
-        // row must show a placeholder, never a fabricated value.
-        expect(item.blocker).toBeNull();
-        expect(item.case_state).toBeNull();
-        await expect(row).toContainText("—");
+        // Blocker and case state are the case engine's, or a placeholder when
+        // the invoice has no case yet — never a fabricated value.
+        await expect(row).toContainText(item.blocker ?? "—");
+        await expect(row).toContainText(item.case_state ?? "—");
       }
     }
 

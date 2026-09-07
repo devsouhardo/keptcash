@@ -198,3 +198,12 @@ def test_manager_can_read_newest_first_with_cursor_but_staff_is_forbidden(
 
     forbidden = _audit_response(audit_fixture, "staff", query)
     assert forbidden.status_code == 403
+
+
+def test_nul_byte_in_a_text_filter_is_a_400_not_a_500(
+    audit_fixture: dict[str, object],
+) -> None:
+    """psycopg refuses NUL bytes client-side (`DataError`); the API must not 500 on them."""
+    response = _audit_response(audit_fixture, "manager", "entity_type=%00")
+    assert response.status_code == 400
+    assert "NUL" in response.json()["detail"]

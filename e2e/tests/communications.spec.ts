@@ -1,7 +1,7 @@
-import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
+import { deleteSeededCustomers, sql } from "../helpers/db";
 import { API_URL } from "../helpers/env";
-import { authedContext } from "../helpers/session";
+import { authedContext, clerkToken } from "../helpers/session";
 
 /**
  * Communications screen (#30): the per-case thread — outbound draft/sent
@@ -12,13 +12,6 @@ import { authedContext } from "../helpers/session";
  * `e2e-<ts>` tag) so the thread is deterministic rather than depending on
  * the real Gmail reply pipeline having run.
  */
-const DATABASE_URL = process.env.DATABASE_URL ?? "postgresql://app:app@localhost:5433/keptcash";
-
-function sql(statements: string): void {
-  execFileSync("psql", [DATABASE_URL, "-Atq", "-v", "ON_ERROR_STOP=1", "-c", statements], {
-    encoding: "utf8",
-  });
-}
 
 type Seed = {
   caseId: string;
@@ -29,9 +22,12 @@ type Seed = {
   replyBody: string;
 };
 
+const seeded: string[] = [];
+
 function seedThread(tenantId: string): Seed {
   const tag = `e2e-${Date.now()}`;
   const customerId = crypto.randomUUID();
+  seeded.push(customerId);
   const invoiceId = crypto.randomUUID();
   const caseId = crypto.randomUUID();
   const outboundId = crypto.randomUUID();
@@ -59,21 +55,6 @@ function seedThread(tenantId: string): Seed {
   return { caseId, outboundId, inboundId, draftBody, sentBody, replyBody };
 }
 
-async function clerkToken(page: Page): Promise<string> {
-  await page.waitForFunction(() => {
-    const w = window as unknown as { Clerk?: { session?: unknown } };
-    return Boolean(w.Clerk?.session);
-  });
-  const token = await page.evaluate(async () => {
-    const w = window as unknown as {
-      Clerk?: { session?: { getToken(): Promise<string | null> } };
-    };
-    return (await w.Clerk?.session?.getToken()) ?? null;
-  });
-  expect(token, "expected a Clerk session token").toBeTruthy();
-  return token as string;
-}
-
 async function api<T>(page: Page, token: string, path: string): Promise<T> {
   const res = await page.request.get(`${API_URL}${path}`, {
     headers: { Authorization: `Bearer ${token}` },
@@ -83,6 +64,8 @@ async function api<T>(page: Page, token: string, path: string): Promise<T> {
 }
 
 test.describe("communications", () => {
+  test.afterAll(() => deleteSeededCustomers(seeded));
+
   test("inbound reply renders with its classification label; edited outbound shows the edit indicator", async ({
     browser,
   }) => {

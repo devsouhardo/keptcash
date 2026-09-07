@@ -118,6 +118,25 @@ def _seed_invoice(
     return invoice_id
 
 
+def _seed_case(
+    conn: psycopg.Connection[Any],
+    tenant_id: UUID,
+    invoice_id: UUID,
+    *,
+    state: str = "NEW",
+    blocker_type: str | None = None,
+) -> UUID:
+    case_id = uuid4()
+    conn.execute(
+        """
+        insert into collection_cases (id, tenant_id, invoice_id, state, blocker_type)
+        values (%s, %s, %s, %s, %s)
+        """,
+        (case_id, tenant_id, invoice_id, state, blocker_type),
+    )
+    return case_id
+
+
 @pytest.fixture
 def make_tenant() -> Iterator[Callable[[str], tuple[UUID, UUID]]]:
     """Yield a factory creating a tenant+staff user, cleaning up everything after."""
@@ -135,6 +154,7 @@ def make_tenant() -> Iterator[Callable[[str], tuple[UUID, UUID]]]:
 
     with admin_connection() as conn:
         for tenant_id in created:
+            conn.execute("delete from collection_cases where tenant_id = %s", (tenant_id,))
             conn.execute("delete from invoices where tenant_id = %s", (tenant_id,))
             conn.execute("delete from customers where tenant_id = %s", (tenant_id,))
             conn.execute("delete from users where tenant_id = %s", (tenant_id,))
@@ -179,6 +199,9 @@ def test_bucket_filter_matches_metrics_boundary_math(
         paid_off_id = _seed_invoice(
             conn, tenant_id, customer_id, days_past_due=45, balance_cents=0
         )
+        _seed_case(
+            conn, tenant_id, invoice_ids_by_days[31], state="DIAGNOSING", blocker_type="missing_po"
+        )
 
     with _client_as(user_id, tenant_id) as client:
         for label in ("0-30", "31-60", "61-90", "90+"):
@@ -202,9 +225,11 @@ def test_bucket_filter_matches_metrics_boundary_math(
         assert by_id[str(paid_off_id)]["bucket"] is None
         assert by_id[str(invoice_ids_by_days[31])]["bucket"] == "31-60"
         assert by_id[str(invoice_ids_by_days[91])]["bucket"] == "90+"
-        # Placeholders for fields that land with #16/#19.
-        assert by_id[str(invoice_ids_by_days[31])]["blocker"] is None
-        assert by_id[str(invoice_ids_by_days[31])]["case_state"] is None
+        # The invoice's case (one per invoice) rides along; no case -> nulls.
+        assert by_id[str(invoice_ids_by_days[31])]["blocker"] == "missing_po"
+        assert by_id[str(invoice_ids_by_days[31])]["case_state"] == "DIAGNOSING"
+        assert by_id[str(invoice_ids_by_days[60])]["blocker"] is None
+        assert by_id[str(invoice_ids_by_days[60])]["case_state"] is None
 
 
 def test_pagination_cursor_walks_every_invoice_without_duplicates_or_gaps(
@@ -293,6 +318,7 @@ def test_invoice_detail_returns_customer_and_timeline(
             balance_cents=555_00,
             days_past_due=40,
         )
+        _seed_case(conn, tenant_id, invoice_id, state="CONTACTED", blocker_type="forgetfulness")
 
     with _client_as(user_id, tenant_id) as client:
         response = client.get(f"/invoices/{invoice_id}")
@@ -305,8 +331,8 @@ def test_invoice_detail_returns_customer_and_timeline(
     assert body["balance_cents"] == 55500
     assert body["days_overdue"] == 40
     assert body["bucket"] == "31-60"
-    assert body["blocker"] is None
-    assert body["case_state"] is None
+    assert body["blocker"] == "forgetfulness"
+    assert body["case_state"] == "CONTACTED"
     assert body["customer"] == {"id": str(customer_id), "name": "Widgets Inc", "terms": None}
 
     timeline = body["timeline"]
@@ -319,17 +345,21 @@ def test_invoice_detail_returns_customer_and_timeline(
     assert datetime.fromisoformat(timeline[0]["at"]) <= datetime.fromisoformat(timeline[1]["at"])
 
 
-def test_state_filter_is_accepted_and_does_not_error(
+def test_state_filter_narrows_to_invoices_whose_case_is_in_that_state(
     make_tenant: Callable[[str], tuple[UUID, UUID]],
 ) -> None:
-    """No case-state data exists yet (#16/#19); the filter must not 4xx/5xx."""
-
     tenant_id, user_id = make_tenant()
     with admin_connection() as conn:
         customer_id = _seed_customer(conn, tenant_id)
-        _seed_invoice(conn, tenant_id, customer_id, days_past_due=10)
+        new_id = _seed_invoice(conn, tenant_id, customer_id, number="NEW", days_past_due=10)
+        contacted_id = _seed_invoice(conn, tenant_id, customer_id, number="C", days_past_due=20)
+        _seed_invoice(conn, tenant_id, customer_id, number="NO-CASE", days_past_due=30)
+        _seed_case(conn, tenant_id, new_id, state="NEW")
+        _seed_case(conn, tenant_id, contacted_id, state="CONTACTED")
 
     with _client_as(user_id, tenant_id) as client:
         response = client.get("/invoices", params={"state": "NEW"})
-    assert response.status_code == 200
-    assert "items" in response.json()
+        assert response.status_code == 200
+        assert [item["id"] for item in response.json()["items"]] == [str(new_id)]
+        # Not a §10 state: rejected like /cases does, never silently unfiltered.
+        assert client.get("/invoices", params={"state": "BOGUS"}).status_code == 422

@@ -37,7 +37,7 @@ fi
 SERVERS=(
   "api|cd backend && DATABASE_URL=\${DATABASE_URL:-postgresql://app:app@localhost:5433/keptcash} ${RUN}uv run uvicorn app.main:app --reload --port 8000"
   "web|cd frontend && ${RUN}pnpm dev"
-  "worker|cd backend && DATABASE_URL=\${DATABASE_URL:-postgresql://app:app@localhost:5433/keptcash} ${RUN}uv run python -m app.worker"
+  "worker|cd backend && DATABASE_URL=\${DATABASE_URL:-postgresql://app:app@localhost:5433/keptcash} ${RUN}uv run watchfiles 'python -m app.worker' app"
 )
 
 INFRA_PORTS=(

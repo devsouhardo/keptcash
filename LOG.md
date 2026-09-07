@@ -326,3 +326,7 @@ Refs: domains/l3-conversation-engine/README.md (updated), PR #135 (merged).
 ## 2026-09-07 · M4 built end to end; 18/20 closed, #37/#41 blocked on sandbox OAuth · #ai #ops
 What: payments match + attribute (#31/#32), RAG (#33), screens (#34), evals + CI gate (#35), reconstruction test (#36), §17 acceptance spec + nightly (#37, unproven here), classifier v2 + grounding currency fix (#132/#133) — PRs #119-#138 all merged one at a time with CI green. Live §17 run needs QBO + Gmail sandbox connections a human must create.
 Refs: domains/l4-payments-rag-evals/README.md (updated), issue #37 (human steps), epic #41.
+
+## 2026-09-07 · Integration audit: NUL-byte 500, invoices↔cases wiring, e2e hygiene · #backend #e2e #frontend
+What: psycopg DataError now answers 400 (was 500); /invoices carries the case's blocker/state and honours `state`; stub screen, queue aliases and 10 duplicated e2e helpers deleted; e2e serialised, seeding specs clean up, sessions refreshed; dev worker reloads via watchfiles.
+Refs: PR fix/integration-audit.

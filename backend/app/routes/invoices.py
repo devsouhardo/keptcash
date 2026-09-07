@@ -24,6 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from ..auth import CurrentUser, current_user
 from ..metrics import InvoiceRow, bucket_label, days_overdue
 from ..tenancy import tenant_connection
+from .cases import CaseState
 
 router = APIRouter()
 
@@ -72,16 +73,16 @@ def _row_bucket(amount_cents: int, balance_cents: int, issued_date: date, due_da
 @router.get("/invoices")
 def list_invoices(
     bucket: str | None = None,
-    state: str | None = None,
+    state: CaseState | None = None,
     cursor: str | None = None,
     limit: int = Query(default=50, ge=1, le=100),
     user: CurrentUser = Depends(current_user),  # noqa: B008
 ) -> dict[str, object]:
-    """Synced invoices for the caller's tenant, filterable by bucket.
+    """Synced invoices for the caller's tenant, filterable by aging bucket and case state.
 
-    `state` will filter on case state once #16/#19 land `collection_cases`;
-    accepted now so the query contract is stable, currently a no-op since no
-    invoice has a case yet.
+    Each row carries its collection case's state and blocker (one case per
+    invoice, `collection_cases.invoice_id` is unique); invoices without a case
+    carry nulls and never match a `state` filter.
     """
 
     as_of = datetime.now(UTC).date()
@@ -89,9 +90,10 @@ def list_invoices(
         rows = conn.execute(
             """
             select i.id, i.number, i.amount_cents, i.balance_cents,
-                   i.issued_date, i.due_date, i.status, c.name
+                   i.issued_date, i.due_date, i.status, c.name, cc.blocker_type, cc.state
             from invoices i
             join customers c on c.id = i.customer_id
+            left join collection_cases cc on cc.invoice_id = i.id and cc.tenant_id = i.tenant_id
             where i.tenant_id = %s
             order by i.due_date asc, i.id asc
             """,
@@ -109,9 +111,13 @@ def list_invoices(
             due_date,
             status,
             customer_name,
+            blocker,
+            case_state,
         ) = row
         overdue, row_bucket = _row_bucket(amount_cents, balance_cents, issued_date, due_date, as_of)
         if bucket is not None and row_bucket != bucket:
+            continue
+        if state is not None and case_state != state:
             continue
         items.append(
             {
@@ -124,8 +130,8 @@ def list_invoices(
                 "days_overdue": overdue,
                 "bucket": row_bucket,
                 "status": status,
-                "blocker": None,
-                "case_state": None,
+                "blocker": blocker,
+                "case_state": case_state,
             }
         )
 
@@ -164,9 +170,10 @@ def get_invoice(
             """
             select i.id, i.number, i.amount_cents, i.balance_cents, i.issued_date,
                    i.due_date, i.po_reference, i.status, i.synced_at, i.qbo_id,
-                   c.id, c.name, c.terms
+                   c.id, c.name, c.terms, cc.blocker_type, cc.state
             from invoices i
             join customers c on c.id = i.customer_id
+            left join collection_cases cc on cc.invoice_id = i.id and cc.tenant_id = i.tenant_id
             where i.tenant_id = %s and i.id = %s
             """,
             (user.tenant_id, invoice_id),
@@ -189,6 +196,8 @@ def get_invoice(
         customer_id,
         customer_name,
         customer_terms,
+        blocker,
+        case_state,
     ) = row
 
     as_of = datetime.now(UTC).date()
@@ -221,8 +230,8 @@ def get_invoice(
         "status": status,
         "days_overdue": overdue,
         "bucket": bucket,
-        "blocker": None,
-        "case_state": None,
+        "blocker": blocker,
+        "case_state": case_state,
         "customer": {
             "id": str(customer_id),
             "name": customer_name,

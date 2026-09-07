@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { API_URL, requireSandbox } from "../helpers/env";
 import { pollForGmailMessage, requireGmailTestMailboxCredentials } from "../helpers/gmail";
-import { authedContext } from "../helpers/session";
+import { authedContext, clerkToken } from "../helpers/session";
 
 const GMAIL_API_URL = "https://gmail.googleapis.com/gmail/v1";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -12,21 +12,6 @@ type CaseDetail = {
   invoice: { number: string };
   draft: { communication_id: string; draft_body: string; sent_body: string | null } | null;
 };
-
-async function clerkToken(page: Page): Promise<string> {
-  await page.waitForFunction(() => {
-    const w = window as unknown as { Clerk?: { session?: unknown } };
-    return Boolean(w.Clerk?.session);
-  });
-  const token = await page.evaluate(async () => {
-    const w = window as unknown as {
-      Clerk?: { session?: { getToken(): Promise<string | null> } };
-    };
-    return (await w.Clerk?.session?.getToken()) ?? null;
-  });
-  expect(token, "expected a Clerk session token").toBeTruthy();
-  return token as string;
-}
 
 async function api<T>(page: Page, token: string, path: string): Promise<T> {
   const res = await page.request.get(`${API_URL}${path}`, {

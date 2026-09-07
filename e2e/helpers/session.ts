@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
-import type { Browser, BrowserContext, Page } from "@playwright/test";
+import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { setupClerkTestingToken } from "@clerk/testing/playwright";
 import { Secret, TOTP } from "otpauth";
 
@@ -190,5 +190,31 @@ export async function authedContext(browser: Browser, role: Role = "admin"): Pro
     }
     await pending;
   }
-  return browser.newContext({ storageState: statePath, baseURL: WEB_URL });
+  const context = await browser.newContext({ storageState: statePath, baseURL: WEB_URL });
+  // The saved `__session` JWT lives 60s. A spec whose first server render lands
+  // near that edge gets a 401 from the API (Next still honours the cookie within
+  // Clerk's skew allowance; python-jose allows none), so let the client SDK
+  // refresh the cookie before the spec sees the context.
+  const page = await context.newPage();
+  await page.goto("/");
+  await clerkToken(page);
+  await page.close();
+  return context;
+}
+
+/** The current Clerk session token, minted client-side (and written to the `__session` cookie). */
+export async function clerkToken(page: Page): Promise<string> {
+  // Clerk hydrates client-side; the session is not on window immediately.
+  await page.waitForFunction(() => {
+    const w = window as unknown as { Clerk?: { session?: unknown } };
+    return Boolean(w.Clerk?.session);
+  });
+  const token = await page.evaluate(async () => {
+    const w = window as unknown as {
+      Clerk?: { session?: { getToken(): Promise<string | null> } };
+    };
+    return (await w.Clerk?.session?.getToken()) ?? null;
+  });
+  expect(token, "expected a Clerk session token").toBeTruthy();
+  return token as string;
 }

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { API_URL } from "../helpers/env";
-import { authedContext } from "../helpers/session";
+import { authedContext, clerkToken } from "../helpers/session";
 
 type EvidenceRef = { entity: string; id: string; field: string; note: string };
 type CaseItem = {
@@ -19,21 +19,6 @@ type CaseDetail = CaseItem & { draft: { draft_body: string } | null };
 // Independent of frontend/lib/money.ts on purpose (layered check).
 function usd(cents: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
-}
-
-async function clerkToken(page: Page): Promise<string> {
-  await page.waitForFunction(() => {
-    const w = window as unknown as { Clerk?: { session?: unknown } };
-    return Boolean(w.Clerk?.session);
-  });
-  const token = await page.evaluate(async () => {
-    const w = window as unknown as {
-      Clerk?: { session?: { getToken(): Promise<string | null> } };
-    };
-    return (await w.Clerk?.session?.getToken()) ?? null;
-  });
-  expect(token, "expected a Clerk session token").toBeTruthy();
-  return token as string;
 }
 
 async function api<T>(page: Page, token: string, path: string): Promise<T> {
@@ -70,7 +55,7 @@ test.describe("cases", () => {
         const blocker = page.getByTestId(`blocker-${item.id}`);
         if (item.blocker_type) {
           await expect(blocker).toContainText(item.blocker_type);
-          await expect(blocker).toContainText((item.blocker_confidence ?? 0).toFixed(2));
+          await expect(blocker).toContainText(item.blocker_confidence?.toFixed(2) ?? "—");
         } else {
           await expect(blocker).toHaveText("—");
         }
@@ -111,7 +96,7 @@ test.describe("cases", () => {
     if (detail.blocker_type) {
       await expect(page.getByTestId("detail-blocker")).toContainText(detail.blocker_type);
       await expect(page.getByTestId("detail-confidence")).toHaveText(
-        (detail.blocker_confidence ?? 0).toFixed(2),
+        detail.blocker_confidence?.toFixed(2) ?? "—",
       );
     }
     if (detail.draft) {
