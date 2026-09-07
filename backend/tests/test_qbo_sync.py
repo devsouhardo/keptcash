@@ -193,15 +193,28 @@ def _transport_for(state: dict[str, Any]) -> httpx.MockTransport:
         query = request.url.params["query"]
         state.setdefault("queries", []).append(query)
         if "from Customer" in query:
+            # QBO hides deactivated customers from every Customer query -- a
+            # lookup by Id included -- unless the query asks for both states.
+            # Modelling that is the whole point: a mock that always returns the
+            # row cannot catch a sync that never asked for inactive ones.
+            include_inactive = "Active in (true, false)" in query
             if "where Id =" in query:
                 requested_id = query.split("where Id = '", 1)[1].split("'", 1)[0]
                 rows = [
                     customer
                     for customer in state.get("customer_details", [])
                     if customer["Id"] == requested_id
+                    and (include_inactive or customer.get("Active", True))
                 ]
                 return _response("Customer", rows)
-            return _response("Customer", state["customers"])
+            return _response(
+                "Customer",
+                [
+                    customer
+                    for customer in state["customers"]
+                    if include_inactive or customer.get("Active", True)
+                ],
+            )
         if "from Invoice" in query:
             return _response("Invoice", state["invoices"])
         if "from Payment" in query:
@@ -424,6 +437,43 @@ def test_qbo_sync_fetches_and_creates_unseen_invoice_customer_first(
             (tenant_id,),
         ).fetchone()
     assert row == ("customer-2", "New Customer", "invoice-1", True)
+
+
+def test_qbo_sync_backfills_a_deactivated_invoice_customer(
+    qbo_sync_fixture: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A deactivated customer's invoices are still real receivables.
+
+    Deactivating an old customer is routine in QuickBooks, and it removes them
+    from every Customer query -- including the by-Id backfill below -- unless
+    the query opts into both states. Their invoices keep syncing regardless, so
+    a sync that cannot resolve them fails the whole run for the tenant.
+    """
+
+    from app.connectors import qbo_sync
+
+    state = qbo_sync_fixture["state"]
+    state["customers"] = []
+    state["invoices"] = [_invoice(customer_id="customer-2")]
+    retired = _customer("customer-2", "Retired Customer")
+    retired["Active"] = False
+    state["customer_details"] = [retired]
+    monkeypatch.setattr("app.connectors.qbo._http_transport", _transport_for(state))
+    tenant_id = qbo_sync_fixture["tenant_id"]
+
+    with tenant_connection(tenant_id) as conn:
+        qbo_sync.qbo_sync(conn, _job(tenant_id))
+
+    with admin_connection() as conn:
+        row = conn.execute(
+            """
+            select c.qbo_id, c.name, i.qbo_id
+            from customers c join invoices i on i.customer_id = c.id
+            where c.tenant_id = %s
+            """,
+            (tenant_id,),
+        ).fetchone()
+    assert row == ("customer-2", "Retired Customer", "invoice-1")
 
 
 def test_qbo_sync_requests_json_not_xml(

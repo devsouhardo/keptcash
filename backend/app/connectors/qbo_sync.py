@@ -114,6 +114,14 @@ def _query(
     query = f"select * from {entity}"
     if where_id is not None:
         query += f" where Id = '{_qbo_literal(where_id)}'"
+        # QBO hides deactivated entities from every query, a lookup by Id
+        # included. Deactivating an old customer is routine in QuickBooks and
+        # does nothing to their invoices, so without this the backfill below
+        # cannot resolve them and one retired customer fails the whole sync.
+        # Only Customer carries `Active`; naming it on an entity that doesn't
+        # is a query error, so the clause stays scoped to the one that has it.
+        if entity == "Customer":
+            query += " and Active in (true, false)"
     elif last_sync_at is not None:
         qbo_timestamp = _qbo_time(last_sync_at)
         assert qbo_timestamp is not None
