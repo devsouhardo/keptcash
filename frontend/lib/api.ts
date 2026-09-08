@@ -58,7 +58,9 @@ export async function apiFetch<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const response = await fetch(new URL(path, API_BASE_URL), {
+  // Plain concatenation on purpose: `new URL("/cases", origin + "/api")` would
+  // drop the "/api" prefix and hit a Next page instead of the API.
+  const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers,
     cache: "no-store",
