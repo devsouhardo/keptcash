@@ -4,7 +4,7 @@ The embedding call is an `httpx.MockTransport` (same trick as `fake_llm`), so
 ranking, tenant isolation, the customer filter and the document guarantee are
 proven with hand-made vectors and no OpenAI key. Chunks are inserted straight
 into `document_chunks` (the vectorizer worker is #60's job, tested there).
-One live test hits the real API and skips loudly without `OPENAI_API_KEY`.
+One live test hits the real API and skips loudly without `GEMINI_API_KEY`.
 """
 
 from __future__ import annotations
@@ -53,13 +53,13 @@ class FakeEmbed:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
-        return httpx.Response(self.status, json={"data": [{"embedding": self.vector}]})
+        return httpx.Response(self.status, json={"embedding": {"values": self.vector}})
 
 
 @pytest.fixture
 def fake_embed(monkeypatch: pytest.MonkeyPatch) -> FakeEmbed:
     fake = FakeEmbed()
-    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(
         retrieve, "_client", lambda: httpx.Client(transport=httpx.MockTransport(fake))
     )
@@ -152,13 +152,13 @@ def test_vector_similarity_ranks_the_semantic_match_first(
     assert [r.document_id for r in results] == [corpus.doc_widgets, corpus.doc_net30]
     assert results[0].vec_score == pytest.approx(1.0)
     assert results[0].kw_score == pytest.approx(0, abs=1e-9)
-    body = json.loads(fake_embed.requests[0].content)
-    assert body == {
-        "model": "text-embedding-3-small",
-        "input": "logistics cadence",
-        "dimensions": DIMS,
+    request = fake_embed.requests[0]
+    assert request.url.path.endswith("/models/gemini-embedding-001:embedContent")
+    assert request.headers["x-goog-api-key"] == "test-key"
+    assert json.loads(request.content) == {
+        "content": {"parts": [{"text": "logistics cadence"}]},
+        "outputDimensionality": DIMS,
     }
-    assert fake_embed.requests[0].headers["authorization"] == "Bearer test-key"
 
 
 def test_keyword_match_ranks_first_when_vectors_are_uninformative(
@@ -217,7 +217,7 @@ def test_every_result_cites_a_document_of_the_same_tenant(
 def test_retrieve_evidence_is_a_noop_without_a_key(
     corpus: Corpus, fake_embed: FakeEmbed, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY")
+    monkeypatch.delenv("GEMINI_API_KEY")
     with tenant_connection(corpus.tenant_a) as conn:
         assert retrieve_evidence(conn, corpus.tenant_a, "net 30") == []
     assert fake_embed.requests == []
@@ -350,17 +350,18 @@ def test_dispute_context_cites_retrieved_chunks(diag: DiagScenario, fake_embed: 
     assert retrieved["content"].startswith("<untrusted_customer_content>")
     # The query is built from ledger facts plus the claim text.
     body = json.loads(fake_embed.requests[0].content)
-    assert "net 60" in body["input"] and "Acme Co" in body["input"]
+    query = body["content"]["parts"][0]["text"]
+    assert "net 60" in query and "Acme Co" in query
 
 
 # -------------------------------------------------------------------- live
 
 
 @pytest.mark.skipif(
-    not os.environ.get("OPENAI_API_KEY"),
-    reason="OPENAI_API_KEY not set (doppler run -- ...); live embedding test skipped",
+    not os.environ.get("GEMINI_API_KEY"),
+    reason="GEMINI_API_KEY not set (doppler run -- ...); live embedding test skipped",
 )
-def test_live_openai_embedding() -> None:
+def test_live_gemini_embedding() -> None:
     vector = embed_query("net 30 payment terms")
     assert len(vector) == DIMS
     assert all(isinstance(x, float) for x in vector)

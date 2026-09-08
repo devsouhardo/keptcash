@@ -387,3 +387,11 @@ cycle on a fresh box: lease → setup.sh → `STACK READY` → Playwright 29 pas
 sessions cannot read; the plaintext token now sits in `~/.doppler/.doppler.yaml` (mode 600) so
 `scripts/dev-local.sh` windows work again.
 Refs: PR #148, domains/foundation-chain/README.md, docs/TESTING.md "Cloud boxes".
+
+## 2026-09-08 · Embeddings move from OpenAI to Gemini: one Google key for the whole AI surface · #ai #ops
+What: `0014_gemini_embeddings.sql` re-points the pgai vectorizer at `gemini-embedding-001` (litellm
+implementation, 1536 output dims so `vector(1536)` stays), `app/ai/retrieve.py` embeds queries with the
+same model through the Gemini API, and every compose/env/doc reference to `OPENAI_API_KEY` is gone. The
+vectorizer worker and the LLM now share `GEMINI_API_KEY`. Not yet proven live: the pgai litellm path
+needs a real key in Doppler (`test_vectorizer.py` loud-skips until then).
+Refs: PR #153, domains/l4-payments-rag-evals/README.md.

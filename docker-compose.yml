@@ -29,7 +29,7 @@ services:
     image: timescale/pgai-vectorizer-worker:v0.12.1
     environment:
       PGAI_VECTORIZER_WORKER_DB_URL: postgres://app:app@db:5432/keptcash
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     command: ["--poll-interval", "5s"]
     depends_on:
       db:

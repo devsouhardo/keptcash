@@ -49,8 +49,8 @@ GitHub Actions secrets (a Doppler service token can replace them later).
 | Clerk application | clerk.com | Auth (login UI, sessions, TOTP MFA) + **Organizations = tenants**. Create a dev instance; enable Organizations; dev instance: define org roles `org:staff`, `org:manager`, `org:admin` (free there); enable TOTP 2FA. Keys: publishable + secret; add a webhook endpoint (user/org/membership events, svix secret). **Production instance: keep Clerk's built-in roles only** (`org:admin`, `org:member`). Custom roles there need the $100/mo B2B add-on, so the backend maps `org:member` to our staff rank (`normalize_clerk_role` in `backend/app/auth.py`) and production has no manager tier: admins do everything manager+ gates. MFA needs Pro. In **both** the dev and prod Clerk instances, flip on User & Authentication → Multi-factor → "Require two-step verification" so Clerk itself mandates enrollment; the backend's `require_mfa` grace window (`backend/app/auth.py`) is belt-and-braces on top of that, not a substitute for it. |
 | QuickBooks developer app | developer.intuit.com | OAuth2 client id + secret. Create a **sandbox company** and seed it with test customers/invoices/payments. Production keys require Intuit app review; start it early. |
 | Google Cloud project | console.cloud.google.com | Enable Gmail API. OAuth consent screen + client id/secret with scopes `gmail.readonly`, `gmail.send`, `gmail.modify`. A dedicated test Google account plays the tenant mailbox. These are **restricted scopes**: dev/test works unverified (test users), but production requires Google OAuth verification + an annual CASA security assessment — weeks of lead time, start before the pilot. |
-| LLM provider | Gemini on Vertex AI (GCP project `keptcash`) | Behind `backend/app/ai/llm.py`; `LLM_MODEL_<TASK>` picks the model per task. Vertex AI API is enabled on `keptcash`. Local auth: `gcloud auth application-default login` (ADC). Servers: the org policy `iam.disableServiceAccountKeyCreation` is enforced, so there are **no JSON keys** — attach the service account `keptcash-llm@keptcash.iam.gserviceaccount.com` (roles/aiplatform.user) to the runtime, or use Workload Identity Federation; `GOOGLE_SERVICE_ACCOUNT_JSON` only works if that policy is ever relaxed. `GEMINI_API_KEY` (AI Studio) routes the same calls to the Developer API as a fallback. Doppler holds `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `LLM_MODEL_*`. |
-| Embedding provider key | OpenAI (`OPENAI_API_KEY`) | The **only** OpenAI call in the app: the pgai vectorizer worker embeds `documents` with `text-embedding-3-small` (the LLM itself is Gemini on Vertex, above). Swappable in the vectorizer declaration (`backend/migrations/0012_pgai.sql`). Without it the stack runs; documents just never get chunks. |
+| LLM provider | Gemini on Vertex AI (GCP project `keptcash`) | Behind `backend/app/ai/llm.py`; `LLM_MODEL_<TASK>` picks the model per task. Vertex AI API is enabled on `keptcash`. Local auth: `gcloud auth application-default login` (ADC). Servers: the org policy `iam.disableServiceAccountKeyCreation` is enforced, so there are **no JSON keys** — attach the service account `keptcash-llm@keptcash.iam.gserviceaccount.com` (roles/aiplatform.user) to the runtime, or use Workload Identity Federation; `GOOGLE_SERVICE_ACCOUNT_JSON` only works if that policy is ever relaxed. `GEMINI_API_KEY` (a Google Cloud API key restricted to the Generative Language API, or an AI Studio key) routes the same calls to the Gemini API instead; on the VPS it is the only option. Doppler holds `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `LLM_MODEL_*`. |
+| Embeddings | Gemini (`GEMINI_API_KEY`, same key as the LLM) | The pgai vectorizer worker embeds `documents` with `gemini-embedding-001` at 1536 dims (`backend/migrations/0014_gemini_embeddings.sql`, via pgai's litellm implementation), and `backend/app/ai/retrieve.py` embeds queries with the same model. No OpenAI anywhere. Without the key the stack runs; documents just never get chunks. |
 | Rerank key (later) | Cohere or Voyage | Not needed for v1 start; the hybrid query ships without it. |
 
 ## Local stack
@@ -66,7 +66,7 @@ GitHub Actions secrets (a Doppler service token can replace them later).
   also multi-arch), pinned to the vendored pgai version. It polls the queue
   pgai's trigger fills on `documents` insert/update and writes
   `document_chunks`. `scripts/dev-local.sh up` starts it with the db; the
-  `OPENAI_API_KEY` reaches it through `doppler run -- docker compose up -d`
+  `GEMINI_API_KEY` reaches it through `doppler run -- docker compose up -d`
   (which `up` does) or `.env`.
 
 ## Environment variables (planned)
@@ -86,7 +86,6 @@ NYLAS_REDIRECT_URI=http://localhost:8000/integrations/nylas/callback
 NYLAS_WEBHOOK_SECRET=       # from the webhook you register for POST /webhooks/nylas (message.created)
 NYLAS_AGENT_DOMAIN=         # a domain registered in the Nylas dashboard, e.g. keptcash.nylas.email
 GOOGLE_CLOUD_PROJECT=     GOOGLE_CLOUD_LOCATION=    GOOGLE_SERVICE_ACCOUNT_JSON=   LLM_MODEL_DIAGNOSIS= LLM_MODEL_CLASSIFY= LLM_MODEL_DRAFT= LLM_MODEL_EXTRACT=
-OPENAI_API_KEY=           # embeddings only (pgai vectorizer worker); the LLM is Gemini
 APP_ENCRYPTION_KEY=       # OAuth token encryption at rest
 MFA_GRACE_DAYS=7          # days a user may sign in without MFA before 403 mfa_required (tenant setting overrides)
 ```
@@ -147,7 +146,7 @@ local-only and git-ignored.
 
 1. Migrations applied (vectorizer included); inserting a row into
    `documents` produces rows in `document_chunks` automatically
-   (`backend/tests/test_vectorizer.py` proves it; needs `OPENAI_API_KEY`).
+   (`backend/tests/test_vectorizer.py` proves it; needs `GEMINI_API_KEY`).
 2. QBO sandbox OAuth completes and a sync pulls its invoices into `invoices`.
 3. Gmail OAuth completes; the app can send an email from the test mailbox
    and read the reply thread.

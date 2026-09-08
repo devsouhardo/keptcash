@@ -10,7 +10,7 @@ One command runs everything: `scripts/dev-local.sh up`. Mac + Linux.
 | Service | Command (managed by the script) | Port |
 |---|---|---|
 | postgres | `docker compose up -d` (pgvector; `up` applies `backend/migrations/*.sql` via the migrator) | 5433 |
-| vectorizer | `docker compose up -d` (`timescale/pgai-vectorizer-worker`, chunks + embeds `documents` into `document_chunks`; needs `OPENAI_API_KEY`, embeddings are the one OpenAI call) | — |
+| vectorizer | `docker compose up -d` (`timescale/pgai-vectorizer-worker`, chunks + embeds `documents` into `document_chunks`; needs `GEMINI_API_KEY`, same key as the LLM) | — |
 | api | `uv run uvicorn app.main:app --reload` in `backend/` | 8000 |
 | web | `pnpm dev` in `frontend/` | 3000 |
 | worker | `uv run python -m app.worker` in `backend/` | — |
@@ -26,4 +26,4 @@ Troubleshooting:
 - New migration not applied → re-run `scripts/dev-local.sh up` (the migrator runs pending files in `backend/migrations/` every time, in order).
 - e2e login fails / `authedContext` can't find a user → `scripts/dev-local.sh seed` (fresh db, or after `db-reset`).
 - Drafts/diagnosis 500 with a credentials error → no ADC; `doctor` shows the fix.
-- Documents never get chunks → `scripts/dev-local.sh logs vectorizer`; `ApiKeyNotFoundError` means `OPENAI_API_KEY` is empty in doppler/.env (restart with `up` after setting it). `select * from ai.vectorizer_status` shows `pending_items`.
+- Documents never get chunks → `scripts/dev-local.sh logs vectorizer`; `ApiKeyNotFoundError` means `GEMINI_API_KEY` is empty in doppler/.env (restart with `up` after setting it). `select * from ai.vectorizer_status` shows `pending_items`.

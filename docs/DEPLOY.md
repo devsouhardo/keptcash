@@ -43,8 +43,9 @@ registered verbatim with Intuit, Google and Nylas. `CLERK_WEBHOOK_SECRET` from a
 Clerk endpoint pointing at `https://keptcash.tuiber.com/api/webhooks/clerk`.
 
 LLM: the VPS has no GCP identity and the org forbids service-account keys, so
-set `GEMINI_API_KEY` (AI Studio) — `backend/app/ai/llm.py` routes to the
-Developer API when it is present. `OPENAI_API_KEY` for embeddings. Everything
+set `GEMINI_API_KEY` (a Google Cloud API key restricted to the Generative
+Language API) — `backend/app/ai/llm.py` routes to the Gemini API when it is
+present, and the vectorizer + `retrieve.py` embed with it too. Everything
 else in `docs/SETUP.md` applies unchanged.
 
 ## Local check of the exact production images

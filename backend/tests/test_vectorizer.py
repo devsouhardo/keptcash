@@ -2,7 +2,7 @@
 by the pgai vectorizer (backend/migrations/0012_pgai.sql), with no app code
 in the loop.
 
-Real OpenAI call. Skips loudly without OPENAI_API_KEY (doppler has it, CI does
+Real Gemini call. Skips loudly without GEMINI_API_KEY (doppler has it, CI does
 not) or docker (the vectorizer worker runs once from its image against the
 test database, so the compose worker pointed at the dev db is not involved).
 """
@@ -41,8 +41,8 @@ def _db_reachable() -> bool:
 
 pytestmark = [
     pytest.mark.skipif(
-        not os.environ.get("OPENAI_API_KEY"),
-        reason="OPENAI_API_KEY not set (doppler run -- ...); pgai embeds via OpenAI",
+        not os.environ.get("GEMINI_API_KEY"),
+        reason="GEMINI_API_KEY not set (doppler run -- ...); pgai embeds via Gemini",
     ),
     pytest.mark.skipif(shutil.which("docker") is None, reason="docker not on PATH"),
     pytest.mark.skipif(
@@ -66,7 +66,7 @@ def _run_worker_once() -> None:
     cmd = [
         "docker", "run", "--rm",
         "--add-host", "host.docker.internal:host-gateway",
-        "-e", "OPENAI_API_KEY",
+        "-e", "GEMINI_API_KEY",
         WORKER_IMAGE,
         "--db-url", _worker_db_url(),
         "--once",

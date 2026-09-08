@@ -7,11 +7,12 @@ every fact retrieved cites a source row.
 
 The query is embedded here rather than in SQL: #60 vendored pgai's SQL, not
 the extension, so `ai.embed()` does not exist in our databases. One `httpx`
-POST to OpenAI's embeddings endpoint, same model and dimensions the
-vectorizer uses, and the vector travels in as a bound parameter.
+POST to the Gemini embedding endpoint, same model and dimensions the
+vectorizer uses (0014_gemini_embeddings.sql), and the vector travels in as a
+bound parameter. Same `GEMINI_API_KEY` as the LLM: one Google key, no OpenAI.
 
 `retrieve_evidence` is the engine's entry point: it returns `[]` (and logs)
-when `OPENAI_API_KEY` is unset or the embedding call fails, so diagnosis and
+when `GEMINI_API_KEY` is unset or the embedding call fails, so diagnosis and
 disputes keep working without retrieval.
 """
 
@@ -28,9 +29,9 @@ import psycopg
 
 logger = logging.getLogger(__name__)
 
-EMBED_URL = "https://api.openai.com/v1/embeddings"
-EMBED_MODEL = "text-embedding-3-small"  # must match ai.embedding_openai in 0012_pgai.sql
-DIMS = 1536
+EMBED_MODEL = "gemini-embedding-001"  # must match 0014_gemini_embeddings.sql
+EMBED_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{EMBED_MODEL}:embedContent"
+DIMS = 1536  # gemini-embedding-001 supports outputDimensionality; keeps vector(1536)
 NOTE_CHARS = 120  # how much of a chunk an evidence ref quotes
 
 _SEARCH_SQL = """
@@ -72,18 +73,18 @@ def _client() -> httpx.Client:
 
 
 def embed_query(text: str) -> list[float]:
-    key = os.environ.get("OPENAI_API_KEY")
+    key = os.environ.get("GEMINI_API_KEY")
     if not key:
-        raise EmbedError("OPENAI_API_KEY not set")
+        raise EmbedError("GEMINI_API_KEY not set")
     try:
         with _client() as client:
             response = client.post(
                 EMBED_URL,
-                headers={"Authorization": f"Bearer {key}"},
-                json={"model": EMBED_MODEL, "input": text, "dimensions": DIMS},
+                headers={"x-goog-api-key": key},
+                json={"content": {"parts": [{"text": text}]}, "outputDimensionality": DIMS},
             )
             response.raise_for_status()
-            vector = response.json()["data"][0]["embedding"]
+            vector = response.json()["embedding"]["values"]
     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
         raise EmbedError(f"{type(exc).__name__}: {exc}") from exc
     if not isinstance(vector, list) or len(vector) != DIMS:

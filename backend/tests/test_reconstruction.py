@@ -169,7 +169,11 @@ def tenant(monkeypatch: pytest.MonkeyPatch) -> Iterator[Tenant]:
     key = Fernet.generate_key()
     monkeypatch.setenv("APP_ENCRYPTION_KEY", key.decode())
     monkeypatch.setenv("QBO_ENVIRONMENT", "sandbox")
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)  # retrieval (#62) is a logged no-op
+    # retrieval (#62) is a logged no-op: its embedding call fails fast
+    monkeypatch.setattr(
+        "app.ai.retrieve._client",
+        lambda: httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(500))),
+    )
 
     with admin_connection() as conn:
         conn.execute(

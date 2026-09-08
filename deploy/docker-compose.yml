@@ -29,12 +29,11 @@ x-backend-env: &backend-env
   NYLAS_AGENT_DOMAIN: ${NYLAS_AGENT_DOMAIN:-}
   GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:-keptcash}
   GOOGLE_CLOUD_LOCATION: ${GOOGLE_CLOUD_LOCATION:-global}
-  GEMINI_API_KEY: ${GEMINI_API_KEY:-}   # the VPS has no GCP identity: this is how the LLM authenticates
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}   # LLM + embeddings; the VPS has no GCP identity, so a Google Cloud API key
   LLM_MODEL_DIAGNOSIS: ${LLM_MODEL_DIAGNOSIS:-gemini-3.8-flash}
   LLM_MODEL_CLASSIFY: ${LLM_MODEL_CLASSIFY:-gemini-3.5-flash-lite}
   LLM_MODEL_DRAFT: ${LLM_MODEL_DRAFT:-gemini-3.8-flash}
   LLM_MODEL_EXTRACT: ${LLM_MODEL_EXTRACT:-gemini-3.5-flash-lite}
-  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
 
 services:
   db:
@@ -53,12 +52,12 @@ services:
     restart: unless-stopped
 
   # pgai vectorizer worker (same pin as docker-compose.yml): embeds `documents`
-  # into `document_chunks`. Idles without OPENAI_API_KEY.
+  # into `document_chunks`. Idles without GEMINI_API_KEY.
   vectorizer:
     image: timescale/pgai-vectorizer-worker:v0.12.1
     environment:
       PGAI_VECTORIZER_WORKER_DB_URL: postgres://app:${POSTGRES_PASSWORD:?}@db:5432/keptcash
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     command: ["--poll-interval", "5s"]
     depends_on:
       db:
