@@ -172,6 +172,36 @@ def test_bad_svix_signature_returns_401(clerk_mirrors: dict[str, object]) -> Non
     assert response.status_code == 401
 
 
+def test_membership_with_clerk_builtin_member_role_mirrors_staff(
+    clerk_mirrors: dict[str, object],
+) -> None:
+    """org:member (Clerk's built-in role, the only non-admin one without the
+    custom-roles add-on) lands on the staff mirror."""
+    staff = clerk_mirrors["users"]["staff"]
+    response = _post_webhook(
+        {
+            "type": "organizationMembership.updated",
+            "data": {
+                "id": f"orgmem_{uuid4().hex}",
+                "organization": {"id": clerk_mirrors["org_id"]},
+                "public_user_data": {"user_id": staff["id"], "identifier": staff["email"]},
+                "role": "org:member",
+            },
+        }
+    )
+
+    assert response.status_code == 204
+    with admin_connection() as conn:
+        role = conn.execute(
+            """
+            select r.clerk_role from users u join roles r on r.id = u.role_id
+            where u.tenant_id = %s and u.clerk_user_id = %s
+            """,
+            (clerk_mirrors["tenant_id"], staff["id"]),
+        ).fetchone()
+    assert role == ("org:staff",)
+
+
 def test_membership_updated_changes_mirrored_role(clerk_mirrors: dict[str, object]) -> None:
     staff = clerk_mirrors["users"]["staff"]
     response = _post_webhook(

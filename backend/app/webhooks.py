@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from svix.webhooks import Webhook, WebhookVerificationError
 
 from .audit import audit
+from .auth import normalize_clerk_role
 from .tenancy import admin_connection, tenant_connection
 
 router = APIRouter()
@@ -78,7 +79,7 @@ def _role_name(data: Mapping[str, object]) -> str:
     role = _string(data.get("role"))
     if role is None:
         raise HTTPException(status_code=400, detail="Clerk membership has no role")
-    role_name = role.removeprefix("org:")
+    role_name = normalize_clerk_role(role).removeprefix("org:")
     if role_name not in ROLE_RANKS:
         raise HTTPException(status_code=400, detail="Unsupported Clerk organization role")
     return role_name

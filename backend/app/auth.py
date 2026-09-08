@@ -197,16 +197,12 @@ def _verify_session_token(token: str) -> dict[str, Any]:
     org_claim = claims.get("o")
     if isinstance(org_claim, dict):
         org_id = org_claim.get("id")
-        org_role_raw = org_claim.get("rol")
-        already_prefixed = isinstance(org_role_raw, str) and org_role_raw.startswith("org:")
-        org_role = (
-            org_role_raw
-            if not org_role_raw or already_prefixed
-            else f"org:{org_role_raw}"
-        )
+        org_role = org_claim.get("rol")
     else:
         org_id = claims.get("org_id")
         org_role = claims.get("org_role")
+    if isinstance(org_role, str) and org_role:
+        org_role = normalize_clerk_role(org_role)
     azp = claims.get("azp")
     if not all(isinstance(value, str) and value for value in (subject, org_id, org_role, azp)):
         raise AuthenticationError("Missing required Clerk session claims")
@@ -416,6 +412,17 @@ def require_mfa(user: CurrentUser = Depends(current_user)) -> CurrentUser:  # no
 
 
 ROLE_RANKS = {"staff": 10, "manager": 20, "admin": 30}
+
+# Clerk's built-in `org:member` (the only non-admin role a production instance
+# has without the paid custom-roles add-on) is our staff rank. Dev instances
+# still issue the custom org:staff/org:manager/org:admin, which pass through.
+CLERK_ROLE_ALIASES = {"org:member": "org:staff"}
+
+
+def normalize_clerk_role(role: str) -> str:
+    """Prefixed, aliased Clerk org role: "member" / "org:member" -> "org:staff"."""
+    prefixed = role if role.startswith("org:") else f"org:{role}"
+    return CLERK_ROLE_ALIASES.get(prefixed, prefixed)
 
 
 def require_role(required_role: str) -> Callable[..., CurrentUser]:

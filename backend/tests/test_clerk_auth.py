@@ -89,6 +89,7 @@ def _token(
     azp: str | None = None,
     tampered: bool = False,
     nested_org_claim: bool = False,
+    role: str = "staff",
 ) -> str:
     claims: dict[str, object] = {
         "sub": clerk_user_id or fixture["clerk_user_id"],
@@ -100,10 +101,10 @@ def _token(
     if nested_org_claim:
         # Clerk's real, current default session token nests org claims under a
         # compact "o" object with an unprefixed role ("admin", not "org:admin").
-        claims["o"] = {"id": clerk_org_id or fixture["clerk_org_id"], "rol": "staff"}
+        claims["o"] = {"id": clerk_org_id or fixture["clerk_org_id"], "rol": role}
     else:
         claims["org_id"] = clerk_org_id or fixture["clerk_org_id"]
-        claims["org_role"] = "org:staff"
+        claims["org_role"] = f"org:{role}"
     token = jwt.encode(
         claims,
         fixture["private_pem"],
@@ -232,6 +233,38 @@ def test_valid_clerk_session_with_nested_org_claim(
 
     assert response.status_code == 200
     assert response.json()["tenant_id"] == str(tenant_and_role[0])
+
+
+def test_clerk_builtin_member_role_maps_to_staff(
+    monkeypatch: pytest.MonkeyPatch,
+    clerk_fixture: dict[str, object],
+    tenant_and_role: tuple[UUID, UUID],
+) -> None:
+    """Production Clerk instances without the custom-roles add-on only issue
+    org:admin and org:member; member is our staff rank."""
+
+    def fake_get(url: str, **kwargs: object) -> httpx.Response:
+        request = httpx.Request("GET", url)
+        if url == os.environ["CLERK_JWKS_URL"]:
+            return httpx.Response(200, json=clerk_fixture["jwks"], request=request)
+        return httpx.Response(
+            200,
+            json={
+                "id": clerk_fixture["clerk_user_id"],
+                "primary_email_address_id": "email_1",
+                "email_addresses": [{"id": "email_1", "email_address": clerk_fixture["email"]}],
+            },
+            request=request,
+        )
+
+    monkeypatch.setattr("app.auth.httpx.get", fake_get)
+    token = _token(clerk_fixture, nested_org_claim=True, role="member")
+
+    with TestClient(app) as client:
+        response = client.get("/me", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == 200
+    assert response.json()["clerk_role"] == "org:staff"
 
 
 @pytest.mark.parametrize(
