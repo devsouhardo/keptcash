@@ -9,7 +9,7 @@
 FROM node:22-bookworm
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl gnupg git jq lsof procps sudo iptables \
+      ca-certificates curl gnupg git jq lsof procps sudo iptables postgresql-client \
  && rm -rf /var/lib/apt/lists/*
 
 # docker-in-docker for docker-compose.yml (Postgres+pgvector, pgai vectorizer).

@@ -17,7 +17,11 @@ PROVIDER=daytona
 APP_PORT=3000
 TUNNEL_PORTS="3000:localhost:3000 8000:localhost:8000"
 READY_MARKER="STACK READY"
-[ -f .env ] && { set -a; . ./.env; set +a; }   # no-doppler fallback
+# No-doppler fallback only: under `doppler run` the .env template (empty values)
+# must not clobber the real secrets.
+[ -z "${DOPPLER_PROJECT:-}" ] && [ -f .env ] && { set -a; . ./.env; set +a; }
+# Machine-local provider credentials (DAYTONA_API_KEY) when they are not in Doppler.
+[ -f "$HOME/.config/crabbox/env" ] && { set -a; . "$HOME/.config/crabbox/env"; set +a; }
 
 CMD="${1:-}"; NAME="${2:-demo}"
 IDFILE=".cbx-${NAME}.id"
@@ -27,11 +31,16 @@ RN() { crabbox run --provider "$PROVIDER" --id "$1" --no-sync "${@:2}"; }
 
 case "$CMD" in
 up)
-  echo "▸ leasing box…"
-  out="$(crabbox warmup --provider "$PROVIDER" --slug "$NAME" 2>&1)"; echo "$out"
-  ID="$(echo "$out" | grep -oE 'lease[d=] *cbx_[0-9a-f]{6,}' | head -1 | grep -oE 'cbx_[0-9a-f]{6,}')"
-  [ -n "$ID" ] || { echo "✗ could not parse lease id"; exit 1; }
-  echo "$ID" > "$IDFILE"; echo "  (lease $ID)"
+  # Re-runnable: an existing live lease is reused and setup.sh (idempotent) re-applied.
+  if [ -s "$IDFILE" ] && RN "$(cat "$IDFILE")" -- true >/dev/null 2>&1; then
+    ID="$(cat "$IDFILE")"; echo "▸ reusing box $ID"
+  else
+    echo "▸ leasing box…"
+    out="$(crabbox warmup --provider "$PROVIDER" --slug "$NAME" 2>&1)"; echo "$out"
+    ID="$(echo "$out" | grep -oE 'lease[d=] *cbx_[0-9a-f]{6,}' | head -1 | grep -oE 'cbx_[0-9a-f]{6,}')"
+    [ -n "$ID" ] || { echo "✗ could not parse lease id"; exit 1; }
+    echo "$ID" > "$IDFILE"; echo "  (lease $ID)"
+  fi
 
   echo "▸ waiting for the box…"
   for _ in $(seq 1 30); do RN "$ID" -- true >/dev/null 2>&1 && break; sleep 3; done

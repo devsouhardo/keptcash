@@ -26,9 +26,8 @@ new backend-foundation issue appears.
 - [ ] Dokploy deploy of `keptcash.tuiber.com` — images + `deploy/docker-compose.yml` + `docs/DEPLOY.md`
       via PR #147. Open until a human creates the Dokploy Compose app with the
       Doppler integration and the first deploy answers on the domain.
-- [ ] crabbox + Daytona per-agent boxes — scaffold merged via PR #146 (see
-      `docs/TESTING.md` "Cloud boxes"). Open until a human runs `daytona login`, builds the
-      `keptcash-test` snapshot, and `cbx.sh up` + `cbx.sh e2e` pass on a real box.
+- [x] crabbox + Daytona per-agent boxes — scaffold PR #146; fixes + live proof PR #148. Snapshot `keptcash-test` built; fresh box → `STACK READY` →
+      e2e 29 passed / 6 skipped / 0 failed → released. See `docs/TESTING.md` "Cloud boxes".
 
 ## Evidence & analysis
 [[ci-uv-cache-prune-flake]] — recurring CI flake pattern found while running this chain (not a
@@ -89,3 +88,6 @@ cbx.sh, .playwright/cli.config.json. setup.sh proven locally against the running
 READY in 8s, migrate + seed idempotent). crabbox 0.52.0 + daytona CLI 0.210.0 installed on the Mac
 mini; no Daytona credential exists anywhere (Doppler checked), so snapshot build + first lease wait
 on `daytona login`.
+2026-09-08 | crabbox live proof: first box exposed two real bugs (cbx.sh sourced the empty .env template
+over Doppler secrets; snapshot lacked psql for e2e/helpers/db.ts). Both fixed, snapshot rebuilt, full
+cycle green on a fresh box (29/29 runnable specs). Daytona auth: API key in Doppler dev + ~/.config/crabbox/env.

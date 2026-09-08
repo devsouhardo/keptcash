@@ -375,3 +375,15 @@ one public host serves both, no CORS; server components go direct. New `images` 
 images (job saved as a patch: pushing workflow files needs the gh token's `workflow` scope). Proven: both images build, the compose stack comes up locally (migrate 0, api healthy, web
 200, /api proxied, unauthenticated /api → 401 from FastAPI), local e2e 32/32 through the new routing.
 Refs: PR #147, docs/DEPLOY.md, domains/foundation-chain/README.md.
+## 2026-09-08 · crabbox + Daytona proven live: fresh box → STACK READY → e2e 29/29 · #ops #e2e
+What: snapshot `keptcash-test` built and rebuilt (added `postgresql-client`: the e2e db helper
+shells out to `psql`, which failed 10 specs on the first box); `cbx.sh` no longer lets the empty
+`.env` template clobber Doppler-provided secrets under `doppler run` (the bug that skipped seeding
+and started web without Clerk keys on the first box), and `up` reuses a live lease so it is
+re-runnable. Daytona API key `crabbox-keptcash` (sandboxes + snapshots scopes) stored as
+`DAYTONA_API_KEY` in Doppler `keptcash/dev` and machine-locally in `~/.config/crabbox/env`. Full
+cycle on a fresh box: lease → setup.sh → `STACK READY` → Playwright 29 passed, 6 skipped, 0 failed
+→ released. Also: `doppler login` on macOS stores the token in the keychain, which detached tmux
+sessions cannot read; the plaintext token now sits in `~/.doppler/.doppler.yaml` (mode 600) so
+`scripts/dev-local.sh` windows work again.
+Refs: PR #148, domains/foundation-chain/README.md, docs/TESTING.md "Cloud boxes".

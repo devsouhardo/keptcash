@@ -74,8 +74,11 @@ ports and its one database. `cbx.sh` leases a **fresh Daytona box per agent**
 running the whole stack from `setup.sh` (own Postgres + vectorizer, api, worker,
 web, in-box Chrome), so several loops can verify at once with the laptop idle.
 
-One-time: `brew install openclaw/tap/crabbox daytonaio/cli/daytona`, then
-`daytona login` and build the snapshot from `devbox/Dockerfile`:
+One-time: `brew install openclaw/tap/crabbox daytonaio/cli/daytona`. crabbox
+authenticates with `DAYTONA_API_KEY` (Doppler `keptcash/dev`, or a machine-local
+`~/.config/crabbox/env` that `cbx.sh` sources; key `crabbox-keptcash`, scoped to
+sandboxes + snapshots). Building the snapshot needs the CLI logged in
+(`daytona login`, browser OAuth):
 
 ```
 daytona snapshot create keptcash-test --dockerfile devbox/Dockerfile --context devbox \
