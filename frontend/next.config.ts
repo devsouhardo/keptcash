@@ -10,6 +10,17 @@ const nextConfig: NextConfig = {
   // dev server is left alone. CI sets nothing, so `build` and `start` there
   // keep sharing the default `.next`.
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
+  // frontend/Dockerfile sets NEXT_STANDALONE=1 for the self-contained server;
+  // dev and CI keep `next start`, which does not run on a standalone tree.
+  output: process.env.NEXT_STANDALONE ? "standalone" : undefined,
+  // Same-origin API: the browser calls /api/* on this host and Next proxies it
+  // to FastAPI, so one public domain serves both and no CORS is needed. The
+  // destination is fixed at build time (API_URL; the Docker image bakes the
+  // compose service name).
+  async rewrites() {
+    const api = process.env.API_URL ?? "http://localhost:8000";
+    return [{ source: "/api/:path*", destination: `${api}/:path*` }];
+  },
 };
 
 export default nextConfig;

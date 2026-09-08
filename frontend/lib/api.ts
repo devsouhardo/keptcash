@@ -1,7 +1,11 @@
 export type ApiTokenGetter = () => Promise<string | null>;
 
+// Server: straight to FastAPI. Browser: same origin — next.config.ts rewrites
+// /api/* to the API, so one public host serves both and CORS never applies.
 const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? process.env.API_URL ?? "http://localhost:8000";
+  typeof window === "undefined"
+    ? (process.env.API_URL ?? "http://localhost:8000")
+    : `${window.location.origin}/api`;
 
 export class ApiError extends Error {
   readonly status: number;

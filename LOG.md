@@ -365,3 +365,13 @@ Chrome/chromium 1.62.1 + playwright-cli), `.crabbox.yaml` (Daytona provider, sec
 → api/worker/web; verified locally to `STACK READY`), `cbx.sh` (up/e2e/tunnel/pw/get/down).
 Blocked on a human `daytona login` before the `keptcash-test` snapshot can be built and a box leased.
 Refs: PR #146, docs/TESTING.md "Cloud boxes", domains/foundation-chain/README.md.
+
+## 2026-09-08 · Production images + Dokploy compose, same-origin /api routing · #ops #frontend
+What: `backend/Dockerfile` (api / worker / migrate, one image), `frontend/Dockerfile` (Next standalone,
+Clerk key as build arg), `deploy/docker-compose.yml` for Dokploy (db, vectorizer, one-shot migrate,
+api, worker, web; every value from Doppler via Dokploy's integration). The browser now calls
+`/api/*` on the app's own origin and Next proxies it to FastAPI (rewrites + middleware exclusion), so
+one public host serves both, no CORS; server components go direct. New `images` CI job builds both
+images (job saved as a patch: pushing workflow files needs the gh token's `workflow` scope). Proven: both images build, the compose stack comes up locally (migrate 0, api healthy, web
+200, /api proxied, unauthenticated /api → 401 from FastAPI), local e2e 32/32 through the new routing.
+Refs: PR #147, docs/DEPLOY.md, domains/foundation-chain/README.md.

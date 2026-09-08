@@ -11,5 +11,7 @@ export default clerkMiddleware(async (auth, request) => {
 });
 
 export const config = {
-  matcher: ["/((?!_next|.*\\..*).*)"],
+  // /api/* is the proxied FastAPI (OAuth callbacks, Clerk webhook): it does its
+  // own bearer/signature checks and must not be redirected to sign-in.
+  matcher: ["/((?!_next|api/|.*\\..*).*)"],
 };

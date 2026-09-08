@@ -157,4 +157,4 @@ When all four pass, week 1 of the roadmap starts for real.
 
 ## Where things run
 
-Deployment topology (VPS, Cloudflare, SaaS APIs) is in the planning pack, section 7.1: one Dokploy VPS runs frontend + api + worker + Postgres(pgvector/pgai); Cloudflare provides DNS/TLS/WAF + R2 for attachments and nightly DB backups; QBO/Gmail/Vertex AI are called as APIs.
+Deployment topology (VPS, Cloudflare, SaaS APIs) is in the planning pack, section 7.1: one Dokploy VPS runs frontend + api + worker + Postgres(pgvector/pgai); Cloudflare provides DNS/TLS/WAF + R2 for attachments and nightly DB backups; QBO/Gmail/Vertex AI are called as APIs. How that is wired (Dockerfiles, `deploy/docker-compose.yml`, Dokploy + Doppler): `docs/DEPLOY.md`.

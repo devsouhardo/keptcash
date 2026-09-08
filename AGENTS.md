@@ -46,6 +46,7 @@ scripts/    dev-local.sh — one-command local stack (mac + linux).
 | How to verify your work before shipping | `docs/VERIFICATION.md` |
 | Run the stack | `scripts/dev-local.sh up` (new machine: `... doctor` first) |
 | The quality gate (what CI runs) | `scripts/checks.sh` |
+| Deploy (Dokploy, Dockerfiles, compose, Doppler) | `docs/DEPLOY.md` |
 | Isolated cloud box per agent (crabbox + Daytona) | `cbx.sh`, `docs/TESTING.md` "Cloud boxes" |
 
 ## Conventions

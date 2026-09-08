@@ -1,0 +1,116 @@
+# Production stack for Dokploy — planning pack §7.1: one box, docker compose.
+#
+# Dokploy: Compose application → this repo, compose path `deploy/docker-compose.yml`;
+# domain (keptcash.tuiber.com) on service `web`, port 3000, HTTPS. Dokploy attaches
+# its Traefik network itself. Environment comes from Dokploy's Doppler integration
+# (project keptcash): every ${VAR} below is read from there; `:?` marks the ones
+# the stack cannot start without. See docs/DEPLOY.md.
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql://app:${POSTGRES_PASSWORD:?}@db:5432/keptcash
+  CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:?}
+  CLERK_FRONTEND_API_URL: ${CLERK_FRONTEND_API_URL:?}
+  CLERK_AUTHORIZED_PARTIES: ${CLERK_AUTHORIZED_PARTIES:?}
+  CLERK_WEBHOOK_SECRET: ${CLERK_WEBHOOK_SECRET:-}
+  APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?}
+  QBO_CLIENT_ID: ${QBO_CLIENT_ID:-}
+  QBO_CLIENT_SECRET: ${QBO_CLIENT_SECRET:-}
+  QBO_ENVIRONMENT: ${QBO_ENVIRONMENT:-sandbox}
+  QBO_REDIRECT_URI: ${QBO_REDIRECT_URI:-}
+  ALLOW_PRODUCTION_QBO: ${ALLOW_PRODUCTION_QBO:-0}
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  GMAIL_REDIRECT_URI: ${GMAIL_REDIRECT_URI:-}
+  NYLAS_API_KEY: ${NYLAS_API_KEY:-}
+  NYLAS_CLIENT_ID: ${NYLAS_CLIENT_ID:-}
+  NYLAS_API_URI: ${NYLAS_API_URI:-https://api.us.nylas.com}
+  NYLAS_REDIRECT_URI: ${NYLAS_REDIRECT_URI:-}
+  NYLAS_WEBHOOK_SECRET: ${NYLAS_WEBHOOK_SECRET:-}
+  NYLAS_AGENT_DOMAIN: ${NYLAS_AGENT_DOMAIN:-}
+  GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:-keptcash}
+  GOOGLE_CLOUD_LOCATION: ${GOOGLE_CLOUD_LOCATION:-global}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}   # the VPS has no GCP identity: this is how the LLM authenticates
+  LLM_MODEL_DIAGNOSIS: ${LLM_MODEL_DIAGNOSIS:-gemini-3.8-flash}
+  LLM_MODEL_CLASSIFY: ${LLM_MODEL_CLASSIFY:-gemini-3.5-flash-lite}
+  LLM_MODEL_DRAFT: ${LLM_MODEL_DRAFT:-gemini-3.8-flash}
+  LLM_MODEL_EXTRACT: ${LLM_MODEL_EXTRACT:-gemini-3.5-flash-lite}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: keptcash
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d keptcash"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  # pgai vectorizer worker (same pin as docker-compose.yml): embeds `documents`
+  # into `document_chunks`. Idles without OPENAI_API_KEY.
+  vectorizer:
+    image: timescale/pgai-vectorizer-worker:v0.12.1
+    environment:
+      PGAI_VECTORIZER_WORKER_DB_URL: postgres://app:${POSTGRES_PASSWORD:?}@db:5432/keptcash
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    command: ["--poll-interval", "5s"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # One-shot: applies backend/migrations in order, then exits. api and worker
+  # wait for it, so a deploy never runs new code against an old schema.
+  migrate:
+    build: ../backend
+    command: ["python", "-m", "app.migrate"]
+    healthcheck:
+      disable: true   # the image healthcheck probes the API port; this is a one-shot
+    environment:
+      DATABASE_URL: postgresql://app:${POSTGRES_PASSWORD:?}@db:5432/keptcash
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: ../backend
+    environment: *backend-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  worker:
+    build: ../backend
+    command: ["python", "-m", "app.worker"]
+    healthcheck:
+      disable: true   # no HTTP port; liveness is the process itself (restart policy)
+    environment: *backend-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ../frontend
+      args:
+        NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:?}
+        API_URL: http://api:8000
+    environment:
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:?}
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:?}
+      API_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  dbdata:
