@@ -15,6 +15,7 @@
 #   scripts/dev-local.sh attach        # attach to the tmux session
 #   scripts/dev-local.sh db-reset      # DESTROYS local db volume; migrations re-apply on next 'up'
 #   scripts/dev-local.sh seed          # seed the Clerk dev org + local users (idempotent; e2e needs it)
+#   scripts/dev-local.sh connect-sandbox  # connect the QBO/Gmail sandboxes from Doppler, so live e2e runs (re-run after db-reset)
 #
 # Services: db (Postgres+pgvector, :5433) + vectorizer (pgai worker, docker) -> api (FastAPI, :8000) -> web (Next.js, :3000) + worker
 #
@@ -225,6 +226,13 @@ cmd_seed() {
   ( cd "$ROOT/backend" && DATABASE_URL="${DATABASE_URL:-postgresql://app:app@localhost:5433/keptcash}" ${RUN}uv run python -m app.seed_dev )
 }
 
+# Connect the dev tenant's QBO + Gmail sandboxes from the Doppler refresh tokens,
+# so the live e2e specs run instead of skipping. db-reset drops these; re-run it
+# after. Dev only - refuses a production QBO environment.
+cmd_connect_sandbox() {
+  ( cd "$ROOT/backend" && DATABASE_URL="${DATABASE_URL:-postgresql://app:app@localhost:5433/keptcash}" ${RUN}uv run python -m app.connect_sandbox )
+}
+
 case "${1:-up}" in
   doctor)   cmd_doctor ;;
   install)  cmd_install ;;
@@ -236,6 +244,7 @@ case "${1:-up}" in
   attach)   cmd_attach ;;
   db-reset) cmd_db_reset ;;
   seed)     cmd_seed ;;
+  connect-sandbox) cmd_connect_sandbox ;;
   -h|--help|help) awk 'NR==1{next} /^#/{sub(/^# ?/,"");print;next}{exit}' "${BASH_SOURCE[0]}" ;;
-  *) die "unknown command '$1' (try: doctor|install|up|down|status|logs|restart|attach|db-reset|seed)" ;;
+  *) die "unknown command '$1' (try: doctor|install|up|down|status|logs|restart|attach|db-reset|seed|connect-sandbox)" ;;
 esac

@@ -1,0 +1,55 @@
+# crabbox: one isolated Daytona box per agent (own Postgres, api, worker, web,
+# in-box browser). Drive it through cbx.sh; see docs/TESTING.md "Cloud boxes".
+provider: daytona
+target: linux
+daytona:
+  snapshot: keptcash-test          # built from devbox/Dockerfile
+  workRoot: /home/daytona/crabbox
+sync:
+  exclude:                         # deps/build output (rebuilt on the box) + secrets
+    - node_modules
+    - .next
+    - .next-build
+    - .venv
+    - __pycache__
+    - .pytest_cache
+    - .ruff_cache
+    - tsconfig.tsbuildinfo
+    - e2e/test-results
+    - e2e/playwright-report
+    - e2e/.auth
+    - backend/evals/results
+    - evidence                     # screenshots/video the agent writes on the box
+    - .crabbox
+    - "**/.env"
+    - "**/.env.local"
+env:
+  # Forwarded from the LOCAL shell over SSH at run time — never synced, never in
+  # git. Run cbx.sh under `doppler run --` so these are set (docs/SETUP.md).
+  allow:
+    - CLERK_SECRET_KEY
+    - NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+    - CLERK_FRONTEND_API_URL
+    - CLERK_AUTHORIZED_PARTIES
+    - CLERK_WEBHOOK_SECRET
+    - APP_ENCRYPTION_KEY
+    - SEED_ADMIN_PASSWORD
+    - QBO_CLIENT_ID
+    - QBO_CLIENT_SECRET
+    - QBO_ENVIRONMENT
+    - GOOGLE_CLIENT_ID
+    - GOOGLE_CLIENT_SECRET
+    - GOOGLE_CLOUD_PROJECT
+    - GOOGLE_CLOUD_LOCATION
+    - GEMINI_API_KEY               # the box has no gcloud ADC; this is how the LLM authenticates there
+    - LLM_MODEL_DIAGNOSIS
+    - LLM_MODEL_CLASSIFY
+    - LLM_MODEL_DRAFT
+    - LLM_MODEL_EXTRACT
+    - OPENAI_API_KEY
+    - E2E_QBO_SANDBOX_REALM_ID
+    - E2E_QBO_REFRESH_TOKEN
+    - E2E_GMAIL_TEST_ADDRESS
+    - E2E_GMAIL_TEST_REFRESH_TOKEN
+    - E2E_GMAIL_CASE_ID
+    - E2E_TOTP_SECRET

@@ -14,3 +14,7 @@ e2e/.auth/
 .DS_Store
 evidence/
 backend/evals/results/
+.crabbox/
+.cbx-*.id
+.cbx-*.sandbox
+.playwright-cli/

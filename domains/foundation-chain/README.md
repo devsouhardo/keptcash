@@ -23,6 +23,9 @@ new backend-foundation issue appears.
 - [x] #44 — QBO sync customers + invoices — **done**, PR #75 merged (4a7ad98), proven
       against the real Intuit sandbox.
 - [ ] #45 — **handed off to [[qbo-sync]]**; that loop now owns the QBO pipeline.
+- [ ] crabbox + Daytona per-agent boxes — scaffold merged via PR #146 (see
+      `docs/TESTING.md` "Cloud boxes"). Open until a human runs `daytona login`, builds the
+      `keptcash-test` snapshot, and `cbx.sh up` + `cbx.sh e2e` pass on a real box.
 
 ## Evidence & analysis
 [[ci-uv-cache-prune-flake]] — recurring CI flake pattern found while running this chain (not a
@@ -78,3 +81,8 @@ merged). Coordinator independently verified in a scratch worktree against the wo
 diff, every tenant-scoped query correctly filtered, `on conflict (tenant_id, qbo_id)` upserts
 correct. PR body and commit message both clean of AI-attribution footers. Left unmerged pending
 a merge decision; #45 stays queued until #44 lands on main.
+2026-09-08 | crabbox-setup (Daytona flavour) scaffolded: devbox/Dockerfile, .crabbox.yaml, setup.sh,
+cbx.sh, .playwright/cli.config.json. setup.sh proven locally against the running dev stack (STACK
+READY in 8s, migrate + seed idempotent). crabbox 0.52.0 + daytona CLI 0.210.0 installed on the Mac
+mini; no Daytona credential exists anywhere (Doppler checked), so snapshot build + first lease wait
+on `daytona login`.

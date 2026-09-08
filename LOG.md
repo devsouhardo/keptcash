@@ -356,3 +356,12 @@ the 0.6 floor — fixed by seeding a prior settled invoice+payment. Backend suit
 skipped, ruff clean.
 Refs: domains/l3-conversation-engine/README.md (updated), domains/qbo-sync/README.md (updated),
 issue #143, PR #144.
+
+## 2026-09-08 · crabbox + Daytona: one isolated full stack per agent · #ops #e2e
+What: scaffolded the cloud-box harness so parallel loops stop colliding on the single local
+stack: `devbox/Dockerfile` (snapshot: node 22, uv + Python 3.12, docker 27.0.3 + compose,
+Chrome/chromium 1.62.1 + playwright-cli), `.crabbox.yaml` (Daytona provider, secrets forwarded via
+`env.allow` under `doppler run`), `setup.sh` (idempotent boot of db+vectorizer → deps → migrate+seed
+→ api/worker/web; verified locally to `STACK READY`), `cbx.sh` (up/e2e/tunnel/pw/get/down).
+Blocked on a human `daytona login` before the `keptcash-test` snapshot can be built and a box leased.
+Refs: PR #146, docs/TESTING.md "Cloud boxes", domains/foundation-chain/README.md.

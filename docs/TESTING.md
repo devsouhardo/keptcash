@@ -33,6 +33,24 @@ implementations.
 - Sandbox data is shared and mutable: specs create **their own** uniquely-named
   records (`e2e-<timestamp>` prefixes) and assert on those, never on ambient data.
 
+### Connecting the sandboxes (`connect-sandbox`)
+
+The live specs (`qbo-sync`, `email-loop`, `acceptance`) need the **tenant's own**
+connections in `integrations`, which the OAuth callbacks normally write after a
+human clicks through a consent screen. `db-reset` drops them, and a fresh machine
+has never had them — so those specs skip, and the suite looks green while proving
+nothing.
+
+```
+scripts/dev-local.sh connect-sandbox     # after `seed`, and after every `db-reset`
+```
+
+It exchanges the long-lived refresh tokens already in Doppler
+(`E2E_QBO_REFRESH_TOKEN`, `E2E_GMAIL_TEST_REFRESH_TOKEN`) for the same stored
+credential the callback would persist, reusing the connectors' own token builders
+so the two cannot drift. Dev only: it refuses a production `QBO_ENVIRONMENT`, and
+it stops rather than storing a Gmail grant that is missing a required scope.
+
 ## Auth in e2e
 
 One spec proves the real login flow. Every other spec uses
@@ -48,3 +66,34 @@ once with `scripts/dev-local.sh seed`; CI runs the same module before e2e.
 - A red test is triaged (real bug / stale test / env), never assertion-loosened.
 - New feature PR = new or extended spec. The suite compounds.
 - `e2e/test-results/`, `playwright-report/`, `evidence/` are output, never committed.
+
+## Cloud boxes: one isolated stack per agent (crabbox + Daytona)
+
+`scripts/dev-local.sh` gives one local stack; parallel agents collide on its
+ports and its one database. `cbx.sh` leases a **fresh Daytona box per agent**
+running the whole stack from `setup.sh` (own Postgres + vectorizer, api, worker,
+web, in-box Chrome), so several loops can verify at once with the laptop idle.
+
+One-time: `brew install openclaw/tap/crabbox daytonaio/cli/daytona`, then
+`daytona login` and build the snapshot from `devbox/Dockerfile`:
+
+```
+daytona snapshot create keptcash-test --dockerfile devbox/Dockerfile --context devbox \
+  --cpu 4 --memory 8 --disk 10
+```
+
+Every verb runs under `doppler run --` so the secrets named in `.crabbox.yaml`
+`env.allow` are forwarded over SSH (never synced, never in git). The box has no
+gcloud ADC, so the LLM there authenticates with `GEMINI_API_KEY`.
+
+```
+doppler run -- bash cbx.sh up demo          # lease + setup.sh → STACK READY
+doppler run -- bash cbx.sh e2e demo         # the Playwright suite, on the box
+bash cbx.sh tunnel demo &                   # localhost:3000 / :8000 → the box
+bash cbx.sh pw demo -- open http://localhost:3000   # drive it with playwright-cli
+bash cbx.sh get demo /tmp/shot.png evidence/shot.png
+bash cbx.sh down demo                       # always: Daytona does not auto-stop
+```
+
+`bash setup.sh` also boots the same stack locally (idempotent), so the two
+never drift. Commit before `up`: a clean tree syncs in about a second.
