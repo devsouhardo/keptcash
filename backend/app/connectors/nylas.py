@@ -108,11 +108,11 @@ def _agent_domain() -> str:
     return value
 
 
-def _client() -> httpx.Client:
+def _client(timeout: float = 15.0) -> httpx.Client:
     return httpx.Client(
         base_url=_api_uri(),
         transport=_http_transport,
-        timeout=15.0,
+        timeout=timeout,
         headers={"Authorization": f"Bearer {_api_key()}", "Accept": "application/json"},
     )
 
@@ -121,7 +121,16 @@ def _data(response: httpx.Response, operation: str) -> dict[str, Any]:
     """Unwrap Nylas's `{"request_id", "data": {...}}` envelope or raise."""
 
     if response.status_code >= 400:
-        raise NylasRequestError(f"Nylas {operation} failed (status {response.status_code})")
+        # Nylas explains 4xx in `error.message` (plan limits, bad settings);
+        # repeat it so the UI shows the reason, not just a status.
+        try:
+            message = response.json().get("error", {}).get("message")
+        except ValueError:
+            message = None
+        detail = f": {message}" if isinstance(message, str) and message else ""
+        raise NylasRequestError(
+            f"Nylas {operation} failed (status {response.status_code}){detail}"
+        )
     try:
         payload = response.json()
     except ValueError as exc:
@@ -292,7 +301,10 @@ def create_agent_account(
 
     try:
         email = f"{body.local_part}@{_agent_domain()}"
-        with _client() as client:
+        # Provisioning a mailbox can take a while; a timeout here left the grant
+        # created on Nylas's side but unsaved on ours (idempotent on retry: Nylas
+        # returns the existing grant for the same address).
+        with _client(timeout=60.0) as client:
             data = _data(
                 client.post(
                     "/v3/connect/custom",

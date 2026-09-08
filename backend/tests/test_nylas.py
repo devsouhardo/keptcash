@@ -290,6 +290,28 @@ def test_agent_account_creation_stores_a_hosted_grant(
     assert "nylas_agent_account_created" in _audit_actions(nx)
 
 
+def test_agent_account_error_repeats_nylas_message(
+    nx: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Nylas 4xx carries a human message (plan limit, bad settings); the 502
+    detail repeats it so the Integrations card can say why, not just "failed"."""
+    _install(
+        monkeypatch,
+        lambda request: httpx.Response(
+            403,
+            json={
+                "error": {
+                    "type": "maximum_number_of_grants_reached",
+                    "message": "Maximum number of grants reached for Organization",
+                }
+            },
+        ),
+    )
+    response = _client(nx).post("/integrations/nylas/agent-account", json={"local_part": "ar"})
+    assert response.status_code == 502
+    assert "Maximum number of grants reached" in response.json()["detail"]
+
+
 def test_agent_account_rejects_a_bad_local_part(nx: dict[str, Any]) -> None:
     response = _client(nx).post("/integrations/nylas/agent-account", json={"local_part": "A R!"})
     assert response.status_code == 422
