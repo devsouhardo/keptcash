@@ -31,6 +31,14 @@ resolves to the box).
 3. Domains → host `keptcash.tuiber.com`, service `web`, port `3000`, HTTPS on.
 4. Deploy. Watch `migrate` finish, then `api` become healthy, then `web`.
 
+**Environment is a snapshot of references.** Dokploy's Environment tab holds
+explicit `VAR=${{vault.keptcash.VAR}}` lines (from "Import secrets from vault").
+A key added to Doppler later is *not* picked up until its line is added there
+too (import again, or paste the line) **and** the app is redeployed; values are
+resolved at deploy time, so a Doppler value change also needs a redeploy. The
+compose file's `${VAR:-}` defaults make a forgotten line look like "not
+configured" in the app rather than a failed deploy.
+
 ## Doppler config the stack needs
 
 Required (`:?` in the compose file): `POSTGRES_PASSWORD`, `CLERK_SECRET_KEY`,
