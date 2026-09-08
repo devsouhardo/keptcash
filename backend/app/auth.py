@@ -329,8 +329,11 @@ def _existing_user(
 
 
 def _mfa_grace_days(tenant_settings: Mapping[str, Any]) -> int:
-    value = tenant_settings.get("mfa_grace_days", DEFAULT_MFA_GRACE_DAYS)
-    return value if isinstance(value, int) and value >= 0 else DEFAULT_MFA_GRACE_DAYS
+    """Tenant setting, else the deploy-wide MFA_GRACE_DAYS env, else 7."""
+    env = os.environ.get("MFA_GRACE_DAYS", "")
+    default = int(env) if env.isdigit() else DEFAULT_MFA_GRACE_DAYS
+    value = tenant_settings.get("mfa_grace_days", default)
+    return value if isinstance(value, int) and value >= 0 else default
 
 
 def _enforce_mfa_policy(

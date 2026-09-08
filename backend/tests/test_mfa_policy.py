@@ -248,6 +248,18 @@ def test_unenrolled_user_past_grace_is_blocked(mfa_env: dict[str, object]) -> No
     assert datetime.fromisoformat(body["deadline"]) == expected_deadline
 
 
+def test_mfa_grace_days_env_overrides_default(
+    mfa_env: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """MFA_GRACE_DAYS (deploy-wide default, e.g. a testing phase without
+    authenticators) replaces the 7-day default; a tenant setting still wins."""
+    monkeypatch.setenv("MFA_GRACE_DAYS", "365")
+    created_at = datetime.now(UTC) - timedelta(days=8)
+    _seed(mfa_env, mfa_enrolled=False, created_at=created_at)
+
+    assert _gate_response(mfa_env).status_code == 200
+
+
 def test_enrolled_user_is_allowed(mfa_env: dict[str, object]) -> None:
     created_at = datetime.now(UTC) - timedelta(days=100)
     _seed(mfa_env, mfa_enrolled=True, created_at=created_at)

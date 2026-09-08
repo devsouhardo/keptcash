@@ -88,6 +88,7 @@ NYLAS_AGENT_DOMAIN=         # a domain registered in the Nylas dashboard, e.g. k
 GOOGLE_CLOUD_PROJECT=     GOOGLE_CLOUD_LOCATION=    GOOGLE_SERVICE_ACCOUNT_JSON=   LLM_MODEL_DIAGNOSIS= LLM_MODEL_CLASSIFY= LLM_MODEL_DRAFT= LLM_MODEL_EXTRACT=
 OPENAI_API_KEY=           # embeddings only (pgai vectorizer worker); the LLM is Gemini
 APP_ENCRYPTION_KEY=       # OAuth token encryption at rest
+MFA_GRACE_DAYS=7          # days a user may sign in without MFA before 403 mfa_required (tenant setting overrides)
 ```
 
 Register the exact value of `QBO_REDIRECT_URI` in the Intuit developer app's
