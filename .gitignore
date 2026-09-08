@@ -18,3 +18,4 @@ backend/evals/results/
 .cbx-*.id
 .cbx-*.sandbox
 .playwright-cli/
+*.tsbuildinfo
