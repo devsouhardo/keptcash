@@ -23,9 +23,8 @@ new backend-foundation issue appears.
 - [x] #44 — QBO sync customers + invoices — **done**, PR #75 merged (4a7ad98), proven
       against the real Intuit sandbox.
 - [ ] #45 — **handed off to [[qbo-sync]]**; that loop now owns the QBO pipeline.
-- [ ] Dokploy deploy of `keptcash.tuiber.com` — images + `deploy/docker-compose.yml` + `docs/DEPLOY.md`
-      via PR #147. Open until a human creates the Dokploy Compose app with the
-      Doppler integration and the first deploy answers on the domain.
+- [x] Dokploy deploy of `keptcash.tuiber.com` — PR #147 + Doppler `prd` via Dokploy's vault
+      provider; live on production Clerk (#149/#150), same-origin `/api` (#151). `docs/DEPLOY.md`.
 - [x] crabbox + Daytona per-agent boxes — scaffold PR #146; fixes + live proof PR #148. Snapshot `keptcash-test` built; fresh box → `STACK READY` →
       e2e 29 passed / 6 skipped / 0 failed → released. See `docs/TESTING.md` "Cloud boxes".
 
