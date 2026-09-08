@@ -267,6 +267,51 @@ def test_clerk_builtin_member_role_maps_to_staff(
     assert response.json()["clerk_role"] == "org:staff"
 
 
+def test_first_sign_in_from_unknown_org_provisions_tenant(
+    monkeypatch: pytest.MonkeyPatch,
+    clerk_fixture: dict[str, object],
+    tenant_and_role: tuple[UUID, UUID],
+) -> None:
+    """An organization from OUR Clerk instance (the JWT verified against our JWKS)
+    that has no tenant row yet — created before the webhook existed, or the
+    webhook never fired — is provisioned on first sign-in, roles included."""
+    new_org = f"org_{uuid4().hex[:24]}"
+
+    def fake_get(url: str, **kwargs: object) -> httpx.Response:
+        request = httpx.Request("GET", url)
+        if url == os.environ["CLERK_JWKS_URL"]:
+            return httpx.Response(200, json=clerk_fixture["jwks"], request=request)
+        if url.endswith(f"/v1/organizations/{new_org}"):
+            return httpx.Response(200, json={"id": new_org, "name": "Acme Ltd"}, request=request)
+        return httpx.Response(
+            200,
+            json={
+                "id": clerk_fixture["clerk_user_id"],
+                "primary_email_address_id": "email_1",
+                "email_addresses": [{"id": "email_1", "email_address": clerk_fixture["email"]}],
+            },
+            request=request,
+        )
+
+    monkeypatch.setattr("app.auth.httpx.get", fake_get)
+    token = _token(clerk_fixture, clerk_org_id=new_org, nested_org_claim=True, role="admin")
+
+    with TestClient(app) as client:
+        response = client.get("/me", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == 200
+    with admin_connection() as conn:
+        tenant = conn.execute(
+            "select id, name from tenants where clerk_org_id = %s", (new_org,)
+        ).fetchone()
+        assert tenant is not None and tenant[1] == "Acme Ltd"
+        roles = conn.execute(
+            "select clerk_role, rank from roles where tenant_id = %s order by rank", (tenant[0],)
+        ).fetchall()
+    assert roles == [("org:staff", 10), ("org:manager", 20), ("org:admin", 30)]
+    assert response.json()["tenant_id"] == str(tenant[0])
+
+
 @pytest.mark.parametrize(
     "token_kwargs",
     [

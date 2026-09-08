@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import httpx
@@ -222,26 +222,31 @@ def _session_token(authorization: str | None, session_cookie: str | None) -> str
     return session_cookie
 
 
-def _fetch_clerk_user(clerk_user_id: str) -> Mapping[str, Any]:
+def _clerk_get(path: str, expected_id: str, what: str) -> Mapping[str, Any]:
+    """GET a Clerk Backend API object and insist its id matches the session claim."""
     secret_key = os.environ.get("CLERK_SECRET_KEY")
     if not secret_key:
         raise AuthenticationError("CLERK_SECRET_KEY is not configured")
     api_url = os.environ.get("CLERK_API_URL", DEFAULT_CLERK_API_URL).rstrip("/")
     try:
         response = httpx.get(
-            f"{api_url}/v1/users/{clerk_user_id}",
+            f"{api_url}{path}",
             headers={"Authorization": f"Bearer {secret_key}"},
             timeout=5.0,
         )
         response.raise_for_status()
-        profile = response.json()
+        body = response.json()
     except (httpx.HTTPError, ValueError) as exc:
-        raise AuthenticationError("Unable to fetch Clerk user") from exc
-    if not isinstance(profile, dict):
-        raise AuthenticationError("Invalid Clerk user response")
-    if profile.get("id") != clerk_user_id:
-        raise AuthenticationError("Clerk user response does not match session")
-    return profile
+        raise AuthenticationError(f"Unable to fetch Clerk {what}") from exc
+    if not isinstance(body, dict):
+        raise AuthenticationError(f"Invalid Clerk {what} response")
+    if body.get("id") != expected_id:
+        raise AuthenticationError(f"Clerk {what} response does not match session")
+    return body
+
+
+def _fetch_clerk_user(clerk_user_id: str) -> Mapping[str, Any]:
+    return _clerk_get(f"/v1/users/{clerk_user_id}", clerk_user_id, "user")
 
 
 def _profile_email(profile: Mapping[str, Any]) -> str:
@@ -264,9 +269,48 @@ def _tenant_id_for_org(org_id: str) -> UUID:
     # identity map; all business-row reads/writes below use tenant_connection.
     with admin_connection() as conn:
         row = conn.execute("select id from tenants where clerk_org_id = %s", (org_id,)).fetchone()
-    if row is None:
-        raise AuthenticationError("Unknown Clerk organization")
-    return row[0]
+    if row is not None:
+        return row[0]
+    # The claim verified against OUR instance's JWKS, so the organization is ours;
+    # it has no tenant row only because it predates the webhook or the webhook never
+    # fired. Confirm it with Clerk (an id Clerk does not know stays a 401), then
+    # provision it here. The webhook remains the update path.
+    org = _clerk_get(f"/v1/organizations/{org_id}", org_id, "organization")
+    name = org.get("name") if isinstance(org.get("name"), str) and org.get("name") else org_id
+    return _provision_tenant(org_id, name)
+
+
+def _provision_tenant(org_id: str, name: str) -> UUID:
+    """Idempotent tenant + role mirror for a verified organization (same shape the
+    organization.created webhook writes), plus a system audit row."""
+    with admin_connection() as conn:
+        conn.execute(
+            "insert into tenants (clerk_org_id, name) values (%s, %s) on conflict do nothing",
+            (org_id, name),
+        )
+        tenant_id = cast(
+            UUID,
+            conn.execute("select id from tenants where clerk_org_id = %s", (org_id,)).fetchone()[0],
+        )
+    with tenant_connection(tenant_id) as conn:
+        for role_name, rank in ROLE_RANKS.items():
+            conn.execute(
+                """
+                insert into roles (tenant_id, clerk_role, name, rank)
+                values (%s, %s, %s, %s)
+                on conflict (tenant_id, name) do nothing
+                """,
+                (tenant_id, f"org:{role_name}", role_name, rank),
+            )
+        conn.execute(
+            """
+            insert into audit_log
+              (tenant_id, actor_type, action, entity_type, entity_id, before, after)
+            values (%s, 'system', 'tenant_provisioned', 'tenant', %s, %s, %s)
+            """,
+            (tenant_id, tenant_id, None, Jsonb({"clerk_org_id": org_id, "name": name})),
+        )
+    return tenant_id
 
 
 def _existing_user(
