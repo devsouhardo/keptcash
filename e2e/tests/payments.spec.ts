@@ -1,176 +1,177 @@
-import { expect, test, type Page } from "@playwright/test";
-import { deleteSeededCustomers, sql } from "../helpers/db";
-import { API_URL } from "../helpers/env";
-import { authedContext, clerkToken } from "../helpers/session";
+import { expect, test } from "../helpers/test";
+import { api, apiPost, apiRequest, auditFor, isoDate, signedIn, usd, type CaseDetail, type Signed } from "../helpers/api";
+import { sql } from "../helpers/db";
+import { Seed } from "../helpers/seed";
 
 /**
- * Payments screen (#63): the unmatched queue with candidate invoices inline,
- * a manual match through the UI, and the matched history below.
- *
- * Every test seeds its own rows straight into Postgres (unique `e2e-<ts>`
- * data in the signed-in user's tenant) so the queue is never empty and the
- * exact matcher (#58) cannot steal the payment: two open invoices with the
- * same balance, or a partial amount, are exactly what it leaves for a human.
+ * Payments screen (#59/#63): the unmatched queue with candidates inline, a
+ * manual match through the UI (full, partial, wrong), the matched history,
+ * and the $ recovered attribution rule when a human match settles a case
+ * that was chased before the money arrived.
  */
 
-type Candidate = { id: string; number: string; balance_cents: number; due_date: string };
-type Unmatched = {
-  id: string;
-  amount_cents: number;
-  customer: { id: string; name: string } | null;
-  candidates: Candidate[];
-};
-type CaseDetail = { id: string; state: string; invoice: { id: string; balance_cents: number } };
+type Candidate = { id: string; number: string; balance_cents: number };
+type Unmatched = { id: string; amount_cents: number; customer: { id: string; name: string } | null; candidates: Candidate[] };
+type Dashboard = { recovered_cents: number };
 
-// Independent of frontend/lib/money.ts on purpose (layered check).
-function usd(cents: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
-}
+let s: Signed;
+let auditor: Signed; // audit reads are manager+
+let seed: Seed;
 
-type Seed = {
-  customerName: string;
-  paymentId: string;
-  invoices: Array<{ id: string; number: string; caseId: string }>;
-};
-
-const seeded: string[] = [];
-
-/** One customer, one open invoice (with a NEW case) per balance, one unmatched payment. */
-function seed(tenantId: string, balances: number[], amountCents: number): Seed {
-  const tag = `e2e-${Date.now()}`;
-  const customerId = crypto.randomUUID();
-  seeded.push(customerId);
-  const paymentId = crypto.randomUUID();
-  const invoices = balances.map((_, i) => ({
-    id: crypto.randomUUID(),
-    number: `${tag}-${i + 1}`,
-    caseId: crypto.randomUUID(),
-  }));
-  const invoiceRows = invoices
-    .map(
-      (inv, i) => `
-      insert into invoices (id, tenant_id, customer_id, qbo_id, number, amount_cents, balance_cents,
-                            issued_date, due_date, status, synced_at)
-      values ('${inv.id}', '${tenantId}', '${customerId}', 'i-${inv.id}', '${inv.number}',
-              ${balances[i]}, ${balances[i]}, '2026-01-01', '2026-02-01', 'Open', now());
-      insert into collection_cases (id, tenant_id, invoice_id, blocker_type)
-      values ('${inv.caseId}', '${tenantId}', '${inv.id}', 'forgetfulness');`,
-    )
-    .join("\n");
-  sql(`
-    insert into customers (id, tenant_id, qbo_id, name, synced_at)
-    values ('${customerId}', '${tenantId}', 'c-${customerId}', '${tag} Co', now());
-    ${invoiceRows}
-    insert into payments (id, tenant_id, customer_id, qbo_id, amount_cents, received_date, payload, synced_at)
-    values ('${paymentId}', '${tenantId}', '${customerId}', 'p-${paymentId}', ${amountCents},
-            '2026-02-20', '{"LinkedTxn": []}', now());
-  `);
-  return { customerName: `${tag} Co`, paymentId, invoices };
-}
-
-async function api<T>(page: Page, token: string, path: string): Promise<T> {
-  const res = await page.request.get(`${API_URL}${path}`, {
-    headers: { Authorization: `Bearer ${token}` },
+/** One customer, one open invoice (with a case) per balance, one unmatched payment. */
+function queueEntry(balances: number[], amountCents: number, state: "NEW" | "CONTACTED" = "NEW") {
+  const customer = seed.customer();
+  const invoices = balances.map((balance) => {
+    const invoice = seed.invoice(customer.id, { amountCents: balance, dueDaysAgo: 30 });
+    const caseId = seed.case(invoice.id, { state, blockerType: "forgetfulness", blockerConfidence: 0.8 });
+    return { ...invoice, caseId };
   });
-  expect(res.ok(), await res.text()).toBe(true);
-  return (await res.json()) as T;
-}
-
-async function signedIn(browser: Parameters<typeof authedContext>[0]) {
-  const context = await authedContext(browser, "staff");
-  const page = await context.newPage();
-  await page.goto("/");
-  const token = await clerkToken(page);
-  const { tenant_id } = await api<{ tenant_id: string }>(page, token, "/me");
-  return { context, page, token, tenantId: tenant_id };
+  const paymentId = seed.payment({ customerId: customer.id, amountCents, receivedDate: isoDate(0) });
+  return { customer, invoices, paymentId };
 }
 
 test.describe("payments", () => {
-  test.afterAll(() => deleteSeededCustomers(seeded));
+  test.beforeAll(async ({ browser }) => {
+    s = await signedIn(browser, "staff");
+    auditor = await signedIn(browser, "manager");
+    seed = new Seed(s.tenantId);
+  });
+  test.afterAll(async () => {
+    seed.cleanup();
+    await s.context.close();
+    await auditor.context.close();
+  });
 
-  test("ambiguous payment lists its candidates; picking one closes the case (full match)", async ({
-    browser,
-  }) => {
-    const { context, page, token, tenantId } = await signedIn(browser);
-    // Two open invoices with the same balance: the exact matcher must leave this one alone.
-    const s = seed(tenantId, [12345, 12345], 12345);
-    const [target, other] = s.invoices;
+  test("an ambiguous payment lists its candidates; picking one settles that invoice, closes its case and leaves the other alone", async () => {
+    const { page } = s;
+    // Two open invoices with the same balance: the exact matcher must leave this one for a human.
+    const q = queueEntry([12_345, 12_345], 12_345);
+    const [target, other] = q.invoices;
 
     await page.goto("/payments");
     await expect(page.getByRole("heading", { name: "Payments" })).toBeVisible();
-    const row = page.getByTestId(`payment-row-${s.paymentId}`);
-    await expect(row).toContainText(s.customerName);
-    await expect(row).toContainText(usd(12345));
+    const row = page.getByTestId(`payment-row-${q.paymentId}`);
+    await expect(row).toContainText(q.customer.name);
+    await expect(row).toContainText(usd(12_345));
 
-    // The candidates on screen are the API's candidates, number and balance included.
-    const queued = (await api<{ items: Unmatched[] }>(page, token, "/payments/unmatched")).items;
-    const mine = queued.find((p) => p.id === s.paymentId);
+    const mine = (await api<{ items: Unmatched[] }>(page, "/payments/unmatched")).items.find((p) => p.id === q.paymentId);
     expect(mine?.candidates.map((c) => c.id).sort()).toEqual([target.id, other.id].sort());
     for (const c of mine!.candidates) {
-      const button = page.getByTestId(`candidate-${s.paymentId}-${c.id}`);
+      const button = page.getByTestId(`candidate-${q.paymentId}-${c.id}`);
       await expect(button).toContainText(c.number);
       await expect(button).toContainText(usd(c.balance_cents));
     }
 
-    await page.getByTestId(`candidate-${s.paymentId}-${target.id}`).click();
-    // The row leaves the queue and lands in the history table.
+    await page.getByTestId(`candidate-${q.paymentId}-${target.id}`).click();
     await expect(row).toHaveCount(0);
-    const history = page.getByTestId(`matched-row-${s.paymentId}`);
+    const history = page.getByTestId(`matched-row-${q.paymentId}`);
     await expect(history).toContainText(target.number);
     await expect(history).toContainText("human");
+    await expect(history).toContainText(q.customer.name);
 
-    // Layered: the server closed the case and settled the invoice; the other one is untouched.
-    await expect
-      .poll(async () => (await api<CaseDetail>(page, token, `/cases/${target.caseId}`)).state)
-      .toBe("CLOSED");
-    expect((await api<CaseDetail>(page, token, `/cases/${target.caseId}`)).invoice.balance_cents).toBe(0);
-    const untouched = await api<CaseDetail>(page, token, `/cases/${other.caseId}`);
+    await expect.poll(async () => (await api<CaseDetail>(page, `/cases/${target.caseId}`)).state).toBe("CLOSED");
+    expect((await api<CaseDetail>(page, `/cases/${target.caseId}`)).invoice.balance_cents).toBe(0);
+    const untouched = await api<CaseDetail>(page, `/cases/${other.caseId}`);
     expect(untouched.state).toBe("NEW");
-    expect(untouched.invoice.balance_cents).toBe(12345);
-    const stillQueued = (await api<{ items: Unmatched[] }>(page, token, "/payments/unmatched")).items;
-    expect(stillQueued.some((p) => p.id === s.paymentId)).toBe(false);
+    expect(untouched.invoice.balance_cents).toBe(12_345);
+    const matched = (await auditFor(auditor.page, "payment", q.paymentId)).find((e) => e.action === "payment_matched");
+    expect(matched?.actor_type).toBe("user");
+    expect(matched?.after).toMatchObject({ matched_by: "human", amount_cents: 12_345, balance_cents: 0 });
+    // Never chased, so nothing is attributed to the AI.
+    expect((await auditFor(auditor.page, "collection_case", target.caseId)).find((e) => e.action === "recovery_attributed")?.after).toMatchObject({ recovered_cents: 0 });
 
-    await context.close();
+    // The history row links to the invoice, which now reads as settled.
+    await history.getByRole("link", { name: target.number }).click();
+    await page.waitForURL(new RegExp(`/invoices/${target.id}$`));
+    await expect(page.getByTestId("detail-days-overdue")).toHaveText("Settled");
   });
 
-  test("partial payment reduces the balance and leaves the case open", async ({ browser }) => {
-    const { context, page, token, tenantId } = await signedIn(browser);
-    const s = seed(tenantId, [12345], 5000);
-    const [target] = s.invoices;
-
+  test("a partial payment reduces the balance and leaves the case open", async () => {
+    const { page } = s;
+    const q = queueEntry([12_345], 5_000);
+    const [target] = q.invoices;
     await page.goto("/payments");
-    await page.getByTestId(`candidate-${s.paymentId}-${target.id}`).click();
-    await expect(page.getByTestId(`payment-row-${s.paymentId}`)).toHaveCount(0);
-
-    await expect
-      .poll(async () => (await api<CaseDetail>(page, token, `/cases/${target.caseId}`)).invoice.balance_cents)
-      .toBe(7345);
-    expect((await api<CaseDetail>(page, token, `/cases/${target.caseId}`)).state).toBe("NEW");
-
-    await context.close();
+    await page.getByTestId(`candidate-${q.paymentId}-${target.id}`).click();
+    await expect(page.getByTestId(`payment-row-${q.paymentId}`)).toHaveCount(0);
+    await expect.poll(async () => (await api<CaseDetail>(page, `/cases/${target.caseId}`)).invoice.balance_cents).toBe(7_345);
+    expect((await api<CaseDetail>(page, `/cases/${target.caseId}`)).state).toBe("NEW");
   });
 
-  test("API errors surface verbatim: matching a stale row shows the 409 detail", async ({ browser }) => {
-    const { context, page, token, tenantId } = await signedIn(browser);
-    const s = seed(tenantId, [12345, 12345], 12345);
-    const [target] = s.invoices;
+  test("$ recovered: a human match that settles a case chased before the money arrived attributes the amount and keeps the promise", async () => {
+    const { page, userId } = s;
+    const q = queueEntry([30_000, 30_000], 30_000, "CONTACTED");
+    const [target] = q.invoices;
+    // The AI drafted, a human approved and sent three days ago; the customer promised to pay.
+    const comm = seed.communication(target.caseId, { direction: "outbound", draftBody: "Subject: s\n\nd", sentBody: "Subject: s\n\nsent", occurredDaysAgo: 3 });
+    seed.approval(target.caseId, comm, { decidedBy: userId, decidedDaysAgo: 3 });
+    const inbound = seed.communication(target.caseId, { direction: "inbound", sentBody: "will pay", classification: "PAYMENT_SCHEDULED", confidence: 0.9, occurredDaysAgo: 2 });
+    const promiseId = seed.promise(target.caseId, { amountCents: 30_000, promisedDate: isoDate(3), sourceCommunicationId: inbound });
 
+    const before = await api<Dashboard>(page, "/dashboard");
     await page.goto("/payments");
-    await expect(page.getByTestId(`payment-row-${s.paymentId}`)).toBeVisible();
+    await page.getByTestId(`candidate-${q.paymentId}-${target.id}`).click();
+    await expect(page.getByTestId(`matched-row-${q.paymentId}`)).toBeVisible();
+
+    await expect.poll(async () => (await api<CaseDetail>(page, `/cases/${target.caseId}`)).state).toBe("CLOSED");
+    const attributed = (await auditFor(auditor.page, "collection_case", target.caseId)).find((e) => e.action === "recovery_attributed");
+    expect(attributed?.after).toMatchObject({ recovered_cents: 30_000, payment_id: q.paymentId });
+    const kept = (await auditFor(auditor.page, "promise_to_pay", promiseId)).find((e) => e.action === "promise_kept");
+    expect(kept?.after).toMatchObject({ status: "kept" });
+    expect(sql(`select status from promises_to_pay where id = '${promiseId}'`)).toBe("kept");
+
+    const after = await api<Dashboard>(page, "/dashboard");
+    expect(after.recovered_cents - before.recovered_cents).toBeGreaterThanOrEqual(30_000);
+    await page.goto("/");
+    await expect(page.getByTestId("kpi-recovered")).toHaveText(usd(after.recovered_cents));
+  });
+
+  test("API errors surface verbatim: a stale row shows the 409, an oversized payment the 422", async () => {
+    const { page } = s;
+    const raced = queueEntry([12_345, 12_345], 12_345);
+    const [target] = raced.invoices;
+    await page.goto("/payments");
+    await expect(page.getByTestId(`payment-row-${raced.paymentId}`)).toBeVisible();
     // Someone else matches it first, straight through the API.
-    const res = await page.request.post(`${API_URL}/payments/${s.paymentId}/match`, {
-      headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": crypto.randomUUID() },
-      data: { invoice_id: target.id },
-    });
-    expect(res.ok(), await res.text()).toBe(true);
-
-    await page.getByTestId(`candidate-${s.paymentId}-${target.id}`).click();
-    const error = page.getByTestId(`match-error-${s.paymentId}`);
+    await apiPost(page, `/payments/${raced.paymentId}/match`, { invoice_id: target.id }, { "Idempotency-Key": crypto.randomUUID() });
+    await page.getByTestId(`candidate-${raced.paymentId}-${target.id}`).click();
+    const error = page.getByTestId(`match-error-${raced.paymentId}`);
     await expect(error).toContainText("409");
     await expect(error).toContainText("already_matched");
-    // The row stays until the server says it is gone.
-    await expect(page.getByTestId(`payment-row-${s.paymentId}`)).toBeVisible();
+    await expect(page.getByTestId(`payment-row-${raced.paymentId}`)).toBeVisible();
 
-    await context.close();
+    const big = queueEntry([5_000, 5_000], 7_000);
+    await page.reload();
+    await page.getByTestId(`candidate-${big.paymentId}-${big.invoices[0].id}`).click();
+    const tooBig = page.getByTestId(`match-error-${big.paymentId}`);
+    await expect(tooBig).toContainText("422");
+    await expect(tooBig).toContainText("amount_exceeds_balance");
+    expect((await api<CaseDetail>(page, `/cases/${big.invoices[0].caseId}`)).invoice.balance_cents).toBe(5_000);
+  });
+
+  test("a payment from an unknown customer has no candidates and says so; API edge cases answer with the right codes", async () => {
+    const { page } = s;
+    const orphan = seed.payment({ customerId: null, amountCents: 999, receivedDate: isoDate(-1) });
+    await page.goto("/payments");
+    const row = page.getByTestId(`payment-row-${orphan}`);
+    await expect(row).toContainText("Unknown customer");
+    await expect(row).toContainText("No open invoices");
+    const mine = (await api<{ items: Unmatched[] }>(page, "/payments/unmatched")).items.find((p) => p.id === orphan);
+    expect(mine?.customer).toBeNull();
+    expect(mine?.candidates).toEqual([]);
+
+    // Candidates are capped at five, nearest balance first.
+    const many = seed.customer();
+    for (const balance of [100, 5_000, 10_000, 9_200, 200, 300]) seed.invoice(many.id, { amountCents: balance, dueDaysAgo: 10 });
+    const payment = seed.payment({ customerId: many.id, amountCents: 9_500, receivedDate: isoDate(0) });
+    const entry = (await api<{ items: Unmatched[] }>(page, "/payments/unmatched")).items.find((p) => p.id === payment);
+    expect(entry?.candidates.map((c) => c.balance_cents)).toEqual([9_200, 10_000, 5_000, 300, 200]);
+
+    // Matching against a settled invoice or an unknown payment is refused.
+    const paid = seed.invoice(many.id, { amountCents: 50, balanceCents: 0, dueDaysAgo: 10 });
+    const notOpen = await apiRequest(page, "POST", `/payments/${payment}/match`, { invoice_id: paid.id });
+    expect(notOpen.status()).toBe(409);
+    expect(await notOpen.json()).toMatchObject({ detail: { code: "invoice_not_open" } });
+    expect((await apiRequest(page, "POST", "/payments/00000000-0000-4000-8000-000000000000/match", { invoice_id: paid.id })).status()).toBe(404);
+    expect((await apiRequest(page, "POST", `/payments/${payment}/match`, { invoice_id: "00000000-0000-4000-8000-000000000000" })).status()).toBe(404);
   });
 });

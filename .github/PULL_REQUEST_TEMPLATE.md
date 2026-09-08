@@ -6,6 +6,7 @@
      Embed evidence: screenshot inline, video linked. "Tests pass" alone is not verification. -->
 
 ## Regression guardrails
+- [ ] `scripts/lint-invariants.sh`
 - [ ] `cd backend && uv run ruff check . && uv run pytest`
 - [ ] `cd frontend && pnpm typecheck && pnpm build`
 - [ ] `cd e2e && pnpm test` (stack up via `scripts/dev-local.sh up`)

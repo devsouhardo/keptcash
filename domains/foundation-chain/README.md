@@ -90,3 +90,6 @@ on `daytona login`.
 2026-09-08 | crabbox live proof: first box exposed two real bugs (cbx.sh sourced the empty .env template
 over Doppler secrets; snapshot lacked psql for e2e/helpers/db.ts). Both fixed, snapshot rebuilt, full
 cycle green on a fresh box (29/29 runnable specs). Daytona auth: API key in Doppler dev + ~/.config/crabbox/env.
+2026-09-09 | e2e overhaul: 26 spec files / ~95 tests, seeded per flow, all roles, worker-driven engine
+specs, live service specs, services + deploy gates, 5xx/pageerror fixture; invariant lints in checks.sh
++ CI; verify skill refreshed; setup.sh runs connect-sandbox on boxes. See LOG.md 2026-09-09.

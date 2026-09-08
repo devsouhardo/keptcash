@@ -395,3 +395,17 @@ same model through the Gemini API, and every compose/env/doc reference to `OPENA
 vectorizer worker and the LLM now share `GEMINI_API_KEY`. Not yet proven live: the pgai litellm path
 needs a real key in Doppler (`test_vectorizer.py` loud-skips until then).
 Refs: PR #153, domains/l4-payments-rag-evals/README.md.
+
+## 2026-09-09 · e2e is the site's gate: every screen, every role, every service, the worker loop · #e2e #harness
+What: the Playwright suite grew from 17 specs that skipped on empty data to a suite that seeds what only
+QBO/Gmail/the LLM would create (`e2e/helpers/seed.ts`), signs in as each hardcoded account
+(`helpers/session.ts` ACCOUNTS, real Clerk UI + TOTP) and drives every screen as a user: half flows,
+stale screens, double submits, deep links to gone rows, RBAC + tenant isolation, the worker loop via
+on-demand jobs (`engine-loop`), one case cradle to grave (`lifecycle`), live QuickBooks / Gmail / Nylas /
+Gemini specs, a read-only smoke of the Dokploy site, `services.spec` (is everything up) and a 5xx /
+page-error gate on every spec (`helpers/test.ts`). `planned.spec` holds fixme'd specs for unbuilt v1
+surfaces. Harness: `scripts/lint-invariants.sh` (golden rules as greps) wired into checks.sh + CI;
+`/verify` refreshed with the cbx.sh sandbox mode; `setup.sh` connects the sandboxes on a fresh box.
+Findings for the code: sign-in loses the deep link (lands on `/`); the Doppler `E2E_QBO_REFRESH_TOKEN`
+is stale (Intuit rotated it); the LLM path has no ADC on the Mac mini and Gemini billing is prepay-empty.
+Refs: docs/TESTING.md, domains/foundation-chain/README.md.

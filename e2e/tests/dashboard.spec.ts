@@ -1,14 +1,14 @@
-import { expect, test, type Page } from "@playwright/test";
-import { API_URL } from "../helpers/env";
-import { authedContext } from "../helpers/session";
+import { expect, test } from "../helpers/test";
+import { api, signedIn, usd, type Signed } from "../helpers/api";
+import { Seed } from "../helpers/seed";
 
-type AgingBuckets = {
-  "0-30": number;
-  "31-60": number;
-  "61-90": number;
-  "90+": number;
-};
+/**
+ * Dashboard (#12): the KPI row and aging bars are GET /dashboard's numbers,
+ * and those numbers move by exactly what a seeded invoice adds — the product
+ * assertion behind the layered one.
+ */
 
+type AgingBuckets = { "0-30": number; "31-60": number; "61-90": number; "90+": number };
 type DashboardMetrics = {
   total_ar_cents: number;
   current_cents: number;
@@ -16,87 +16,83 @@ type DashboardMetrics = {
   aging_buckets: AgingBuckets;
   recovered_cents: number;
   dso_days: number;
-  as_of: string;
 };
-
 const BUCKET_LABELS: Array<keyof AgingBuckets> = ["0-30", "31-60", "61-90", "90+"];
 
-// Independent of the app's frontend/lib/money.ts on purpose: a layered check
-// should catch a bug in that util, not launder it through a shared function.
-function usd(cents: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
-}
-
-async function fetchDashboard(page: Page): Promise<DashboardMetrics> {
-  // Clerk hydrates client-side; the session is not on window immediately.
-  await page.waitForFunction(() => {
-    const w = window as unknown as { Clerk?: { session?: unknown } };
-    return Boolean(w.Clerk?.session);
-  });
-  const token = await page.evaluate(async () => {
-    const w = window as unknown as {
-      Clerk?: { session?: { getToken(): Promise<string | null> } };
-    };
-    return (await w.Clerk?.session?.getToken()) ?? null;
-  });
-  expect(token, "expected a Clerk session token").toBeTruthy();
-
-  const res = await page.request.get(`${API_URL}/dashboard`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  expect(res.ok(), "GET /dashboard should succeed for a signed-in user").toBe(true);
-  return (await res.json()) as DashboardMetrics;
-}
+let s: Signed;
+let seed: Seed;
 
 test.describe("dashboard", () => {
-  test("renders the KPI row and aging buckets from GET /dashboard", async ({ browser }) => {
-    const context = await authedContext(browser);
-    const page = await context.newPage();
+  test.beforeAll(async ({ browser }) => {
+    s = await signedIn(browser, "admin");
+    seed = new Seed(s.tenantId);
+  });
+  test.afterAll(async () => {
+    seed.cleanup();
+    await s.context.close();
+  });
+
+  test("seeded balances move total AR, current, overdue and each aging bucket by exactly their amount", async () => {
+    const { page } = s;
+    const before = await api<DashboardMetrics>(page, "/dashboard");
+
+    const customer = seed.customer();
+    const add: AgingBuckets = { "0-30": 1_100, "31-60": 2_200, "61-90": 3_300, "90+": 4_400 };
+    seed.invoice(customer.id, { amountCents: add["0-30"], dueDaysAgo: 5 });
+    seed.invoice(customer.id, { amountCents: add["31-60"], dueDaysAgo: 40 });
+    seed.invoice(customer.id, { amountCents: add["61-90"], dueDaysAgo: 70 });
+    seed.invoice(customer.id, { amountCents: add["90+"], dueDaysAgo: 100 });
+    const current = 5_500;
+    seed.invoice(customer.id, { amountCents: current, dueDaysAgo: -15 });
+    // Settled money is not AR: this one changes nothing.
+    seed.invoice(customer.id, { amountCents: 9_999, balanceCents: 0, dueDaysAgo: 50 });
+
+    const after = await api<DashboardMetrics>(page, "/dashboard");
+    const overdue = Object.values(add).reduce((a, b) => a + b, 0);
+    expect(after.total_ar_cents - before.total_ar_cents).toBe(overdue + current);
+    expect(after.current_cents - before.current_cents).toBe(current);
+    expect(after.overdue_cents - before.overdue_cents).toBe(overdue);
+    for (const label of BUCKET_LABELS) {
+      expect(after.aging_buckets[label] - before.aging_buckets[label]).toBe(add[label]);
+    }
+    // Invariants the planning pack promises.
+    expect(after.current_cents + after.overdue_cents).toBe(after.total_ar_cents);
+    expect(BUCKET_LABELS.reduce((sum, l) => sum + after.aging_buckets[l], 0)).toBe(after.overdue_cents);
+
     await page.goto("/");
-
-    const metrics = await fetchDashboard(page);
-
     await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+    await expect(page.getByTestId("kpi-total-ar")).toHaveText(usd(after.total_ar_cents));
+    await expect(page.getByTestId("kpi-current")).toHaveText(usd(after.current_cents));
+    await expect(page.getByTestId("kpi-overdue")).toHaveText(usd(after.overdue_cents));
+    await expect(page.getByTestId("kpi-recovered")).toHaveText(usd(after.recovered_cents));
+    await expect(page.getByTestId("kpi-dso")).toHaveText(`${after.dso_days} days`);
+    for (const label of BUCKET_LABELS) {
+      await expect(page.getByTestId(`aging-bucket-${label}`)).toHaveText(usd(after.aging_buckets[label]));
+    }
+    // Fields whose data lands with later issues render as placeholders — never
+    // omitted, never a fabricated number.
+    for (const label of ["Recovery rate", "Active cases", "Open promises", "Drafts awaiting send"]) {
+      await expect(page.getByText(label, { exact: true })).toBeVisible();
+    }
+    await expect(page.getByTestId("api-status")).toContainText("API connected");
+    await expect(page.getByTestId("api-status")).toContainText("admin@dev.example.com");
+  });
 
+  test("with nothing synced the dashboard points at Integrations instead of showing zeros", async ({ browser }) => {
+    // Only reachable on a tenant with no AR at all (fresh CI database). Here
+    // the seeded rows above guarantee data, so this proves the populated
+    // branch is chosen and documents the contract for the empty one.
+    const { page } = s;
+    const metrics = await api<DashboardMetrics>(page, "/dashboard");
+    await page.goto("/");
     if (metrics.total_ar_cents === 0) {
-      // No synced invoices: the dashboard must point at Integrations, never
-      // show zeros pretending to be data.
       const empty = page.getByTestId("dashboard-empty");
       await expect(empty).toBeVisible();
-      // Scoped to the empty state: the sidebar also has an "Integrations" link,
-      // so an unscoped role query matches two elements and fails strict mode.
-      const emptyLink = empty.getByRole("link");
-      await expect(emptyLink).toBeVisible();
-      await expect(emptyLink).toHaveAttribute("href", "/integrations");
+      await expect(empty.getByRole("link")).toHaveAttribute("href", "/integrations");
     } else {
-      // Layered check: the rendered figure is the API's own number, run
-      // through independent formatting — not a hand-typed fixture.
-      await expect(page.getByTestId("kpi-total-ar")).toHaveText(usd(metrics.total_ar_cents));
-      await expect(page.getByTestId("kpi-current")).toHaveText(usd(metrics.current_cents));
-      await expect(page.getByTestId("kpi-overdue")).toHaveText(usd(metrics.overdue_cents));
-      await expect(page.getByTestId("kpi-recovered")).toHaveText(usd(metrics.recovered_cents));
-      await expect(page.getByTestId("kpi-dso")).toHaveText(`${metrics.dso_days} days`);
-
-      for (const label of BUCKET_LABELS) {
-        await expect(page.getByTestId(`aging-bucket-${label}`)).toHaveText(
-          usd(metrics.aging_buckets[label]),
-        );
-      }
-
-      // Fields whose data lands in later issues still render, as placeholders —
-      // never omitted, never a fabricated number. Scoped to the populated
-      // dashboard: the empty state deliberately replaces the KPI grid rather
-      // than showing zeros that look like data.
-      for (const label of [
-        "Recovery rate",
-        "Active cases",
-        "Open promises",
-        "Drafts awaiting send",
-      ]) {
-        await expect(page.getByText(label, { exact: true })).toBeVisible();
-      }
+      await expect(page.getByTestId("dashboard-empty")).toHaveCount(0);
+      await expect(page.getByTestId("kpi-total-ar")).toBeVisible();
     }
-
-    await context.close();
+    void browser;
   });
 });

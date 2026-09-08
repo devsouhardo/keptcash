@@ -30,7 +30,7 @@ touching its area. Works the same for any coding agent (Claude, Codex, etc.).
 ```
 backend/    FastAPI + Postgres. app/ code, tests/ pytest, migrations/ SQL.
 frontend/   Next.js + TypeScript dashboard (dark, #000 bg, white text).
-e2e/        Playwright suite. Runs against the real local stack.
+e2e/        Playwright suite. Runs against the real local stack; helpers/ (session, api, seed, test) + tests/.
 docs/       System of record: planning pack, schema, setup, testing, verification.
 scripts/    dev-local.sh — one-command local stack (mac + linux).
 ```
@@ -46,6 +46,7 @@ scripts/    dev-local.sh — one-command local stack (mac + linux).
 | How to verify your work before shipping | `docs/VERIFICATION.md` |
 | Run the stack | `scripts/dev-local.sh up` (new machine: `... doctor` first) |
 | The quality gate (what CI runs) | `scripts/checks.sh` |
+| Golden rules as lints (state bypass, audit mutation, float money, `any`) | `scripts/lint-invariants.sh` |
 | Deploy (Dokploy, Dockerfiles, compose, Doppler) | `docs/DEPLOY.md` |
 | Isolated cloud box per agent (crabbox + Daytona) | `cbx.sh`, `docs/TESTING.md` "Cloud boxes" |
 

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../helpers/test";
 import { API_URL } from "../helpers/env";
 
 // Gate zero: the stack is actually up and wired together.

@@ -60,6 +60,10 @@ RECURRING: dict[str, timedelta] = {
     "match_payments": timedelta(minutes=5),
 }
 POLL_INTERVAL = timedelta(seconds=5)
+# A burst (an approval fan-out, a sync that opens twenty cases) must not wait
+# POLL_INTERVAL per job: each pass drains what is due, one transaction per job,
+# capped so one tenant's backlog cannot starve the others.
+MAX_JOBS_PER_PASS = 50
 
 # ponytail: one polling worker is the current ceiling; more workers can be
 # added without coordination because SKIP LOCKED makes claims independent.
@@ -136,9 +140,12 @@ def run_once() -> int:
 
     processed = 0
     for tenant_id in tenant_ids():
+        for _ in range(MAX_JOBS_PER_PASS):
+            with tenant_connection(tenant_id) as conn:
+                if not process_one(conn):
+                    break
+            processed += 1
         with tenant_connection(tenant_id) as conn:
-            if process_one(conn):
-                processed += 1
             schedule_tick(conn, tenant_id)
     return processed
 

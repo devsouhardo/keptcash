@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { setupClerkTestingToken } from "@clerk/testing/playwright";
 import { Secret, TOTP } from "otpauth";
+import { watchContext } from "./test";
 
 /**
  * Session helper: signs in ONCE per role per run through the real Clerk UI
@@ -14,39 +15,46 @@ import { Secret, TOTP } from "otpauth";
  */
 export type Role = "staff" | "manager" | "admin";
 
-// Matches backend/app/seed_dev.py DEV_USERS; all three share SEED_ADMIN_PASSWORD.
-const SEED_EMAILS: Record<Role, string> = {
+/**
+ * THE test accounts, hardcoded once. They match backend/app/seed_dev.py
+ * (`scripts/dev-local.sh seed` creates them in the Clerk dev instance and
+ * mirrors them locally); all share one password and, once enrolled by this
+ * helper, one TOTP secret — both below, both overridable from env.
+ *
+ *   staff    — the AR daily driver: works the queue, approves sends, matches payments
+ *   manager  — plus disputes, audit log, QBO sync trigger, mailbox actions
+ *   admin    — everything manager can (production Clerk has no manager tier)
+ *   expired  — an UNENROLLED staff user already past the MFA grace window;
+ *              never signed in through authedContext, only by mfa.spec.ts
+ */
+export const ROLES: readonly Role[] = ["staff", "manager", "admin"];
+export const ACCOUNTS = {
   staff: "staff@dev.example.com",
   manager: "manager@dev.example.com",
   admin: "admin@dev.example.com",
-};
+  expired: "mfa-expired@dev.example.com",
+  // The Clerk DEV instance's seeded password and the base32 TOTP secret the
+  // suite enrolls on the three role users (Doppler keptcash/dev holds the same
+  // values; env overrides these so CI and a rotated instance still work).
+  password: process.env.SEED_ADMIN_PASSWORD || "dev-password-change-me",
+  totpSecret: process.env.E2E_TOTP_SECRET || "YGNLRTO74P2O5ZJ2QD7VBQQ5CK5H27XM",
+} as const;
+const SEED_EMAILS: Record<Role, string> = ACCOUNTS;
 
 const AUTH_DIR = path.join(__dirname, "..", ".auth");
 const WEB_URL = process.env.WEB_URL ?? "http://localhost:3000";
 const CLERK_API_URL = process.env.CLERK_API_URL ?? "https://api.clerk.com";
 
-function seedPassword(): string {
-  const value = process.env.SEED_ADMIN_PASSWORD;
-  if (!value) {
-    throw new Error(
-      "authedContext: SEED_ADMIN_PASSWORD is required (the seeded users' shared password; see docs/TESTING.md)",
-    );
-  }
-  return value;
+export function seedPassword(): string {
+  return ACCOUNTS.password;
 }
 
 function totpSecret(): string {
-  const value = process.env.E2E_TOTP_SECRET;
-  if (!value) {
-    throw new Error(
-      "authedContext: E2E_TOTP_SECRET is required (base32 secret pushed onto the seeded users' " +
-        "Clerk accounts; see docs/TESTING.md)",
-    );
-  }
-  return value;
+  return ACCOUNTS.totpSecret;
 }
 
-function currentTotpCode(secret: string): string {
+/** The TOTP code for the seeded users RIGHT NOW (30s window). */
+export function currentTotpCode(secret: string = totpSecret()): string {
   const totp = new TOTP({ algorithm: "SHA1", digits: 6, period: 30, secret: Secret.fromBase32(secret) });
   return totp.generate();
 }
@@ -151,7 +159,7 @@ export async function completeTotpChallengeIfPresent(page: Page): Promise<boolea
   } catch {
     return false;
   }
-  await input.pressSequentially(currentTotpCode(totpSecret()));
+  await input.pressSequentially(currentTotpCode());
   return true;
 }
 
@@ -191,6 +199,7 @@ export async function authedContext(browser: Browser, role: Role = "admin"): Pro
     await pending;
   }
   const context = await browser.newContext({ storageState: statePath, baseURL: WEB_URL });
+  watchContext(context); // a 5xx or an uncaught page error anywhere in this context fails the test
   // The saved `__session` JWT lives 60s. A spec whose first server render lands
   // near that edge gets a 401 from the API (Next still honours the cookie within
   // Clerk's skew allowance; python-jose allows none), so let the client SDK

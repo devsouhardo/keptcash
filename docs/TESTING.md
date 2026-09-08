@@ -8,38 +8,120 @@ layers, each with one job. No smoke-test sprawl; every test earns its place.
 | Layer | Lives in | Runs | Asserts |
 |---|---|---|---|
 | Unit/integration (pytest) | `backend/tests/` | `cd backend && uv run pytest` | One module's contract: state machine transitions, matching math, scoping layer, classifiers' plumbing |
-| System e2e (Playwright) | `e2e/tests/` | `cd e2e && pnpm test` (stack up first) | Whole flows through the real UI + API + Postgres; layered client → server → product assertions |
-| AI evals | `backend/evals/` (arrives with the eval issue) | CI + on prompt/model change | Classification accuracy, draft grounding hard-fail, injection resistance — gates in planning pack §14 |
+| System e2e (Playwright) | `e2e/tests/` | `cd e2e && doppler run -- pnpm test` (stack up first) | Whole flows through the real UI + API + Postgres + worker; layered client → server → product assertions |
+| AI evals | `backend/evals/` | CI + on prompt/model change | Classification accuracy, draft grounding hard-fail, injection resistance — gates in planning pack §14 |
 
 Frontend has no separate unit-test suite for now: strict `tsc` + build + e2e
 cover it. Add component tests only when a component's logic outgrows e2e reach.
 
-## External services: real sandboxes, guarded
+`scripts/lint-invariants.sh` (run by `scripts/checks.sh` and CI) turns the
+golden rules into greps: a `state =` write outside `engine/state.py`, an
+`audit_log` mutation, a `/ 100` outside the display formatter, an explicit
+`any`, a bare `except`. Each hit prints the fix.
+
+## The e2e suite: what green means
+
+**A green run means the site worked for a real user with no server error.**
+Every spec signs in through Clerk's real UI (password + TOTP), drives the
+screens as a staffer/manager/admin would, and checks each result three ways:
+the screen, the API, and the row in Postgres. On top of that:
+
+- `e2e/helpers/test.ts` is the suite's `test`: any **5xx** from web or api, or
+  any **uncaught browser error**, during any spec fails that spec with the URL.
+- `services.spec.ts` fails when a **dependency is down**: api/db, the worker and
+  each recurring loop, the vectorizer schema, the connected QuickBooks/Gmail/
+  Nylas mailboxes (per this environment's credentials), the LLM, the Nylas key.
+- `deploy-smoke.spec.ts` checks the **deployed site** (Dokploy, `keptcash.tuiber.com`)
+  read-only: healthz, the auth gate, anonymous api → 401. `E2E_DEPLOY_URL=off` skips it.
+- `planned.spec.ts` holds the specs for v1 surfaces **not built yet** (customer
+  detail, live dashboard KPIs, a flag-dispute control, notifications) as
+  `test.fixme` — they report as skipped with the reason; delete the fixme line
+  when the feature lands.
+
+### Accounts
+
+Hardcoded once in `e2e/helpers/session.ts` `ACCOUNTS`, created by
+`scripts/dev-local.sh seed` (`backend/app/seed_dev.py`) in the Clerk dev instance:
+
+| Account | Role | Used for |
+|---|---|---|
+| `staff@dev.example.com` | staff | the daily driver: queue, approvals, payments, flagging disputes |
+| `manager@dev.example.com` | manager | plus disputes, audit log, QBO sync, Nylas mailbox actions |
+| `admin@dev.example.com` | admin | plus connecting data sources |
+| `mfa-expired@dev.example.com` | staff, unenrolled, past grace | the MFA banner + 403 path only |
+
+Password and TOTP secret default in that file (dev instance only);
+`SEED_ADMIN_PASSWORD` / `E2E_TOTP_SECRET` override them. `authedContext()` logs
+each role in once per run through the real UI and reuses the storage state; no
+token/cookie bypass, ever.
+
+### Layout
+
+```
+e2e/helpers/
+  session.ts   real Clerk login + TOTP per role; ACCOUNTS; authedContext()
+  api.ts       signedIn(), api()/apiRequest()/apiPost() with a fresh token, auditFor(), usd()
+  seed.ts      Seed: customer → invoice → case → communication/approval/promise/dispute/payment/contact/document/job; cleanup()
+  db.ts        sql() via psql; deleteSeededCustomers()
+  test.ts      the suite's `test` (5xx / pageerror gate)
+  env.ts       sandbox guards; gmail.ts / qbo.ts drive the REAL test mailbox and sandbox company from outside the app
+e2e/tests/
+  smoke, shell, auth, mfa, navigation, rbac          the shell: login, roles, every screen, tenant isolation
+  dashboard, invoices, cases, approvals, disputes,   each screen's flows, edge cases and half-flows
+  payments, communications, analytics, audit-agent,
+  integrations
+  engine-loop, lifecycle                              the worker loop (jobs queued on demand) and one case cradle to grave
+  services, deploy-smoke                              is everything up
+  qbo-sync, qbo-live, email-loop, nylas-loop, rag,    live: real QuickBooks sandbox, Gmail test mailbox, Nylas, embeddings
+  acceptance                                          planning pack §17 verbatim (nightly workflow)
+  planned                                             fixme'd specs for surfaces not built yet
+```
+
+### Conventions
+
+- **Seed what no user flow can create.** A synced invoice, a delivered reply,
+  an LLM draft: those rows come from `Seed` (unique `e2e-<stamp>` tags, cleaned
+  up in `afterAll`). Everything after that is driven through the real UI, API
+  or worker. A case is *inserted* in its state (the DB guard only lets
+  `transition()` change it).
+- **Drive the worker, don't wait for it.** `seed.job("open_cases")` queues the
+  same row the scheduler would; the real worker (5s poll) runs it. Specs poll
+  the API/audit with `expect.poll` and budgets sized to the queue.
+- **Layered assertions.** Screen text is compared to the API body (formatted
+  with the suite's own `usd()`, never `frontend/lib/money.ts`), and writes are
+  confirmed in Postgres and in `audit_log`.
+- **Half flows and stale screens are flows.** Abandoned edits, empty inputs,
+  double submits (Idempotency-Key), acting on a case a colleague already
+  decided, deep links to gone rows — each has a spec and an expected message.
+- A red test is triaged (real bug / stale test / env), never assertion-loosened.
+- New feature PR = new or extended spec. The suite compounds.
+- `e2e/test-results/`, `playwright-report/`, `evidence/` are output, never committed.
+
+### External services: real sandboxes, guarded
 
 Team decision: e2e runs against **real sandbox accounts** — no fake connector
-implementations.
+implementations. Credentials come from **Doppler** (project `keptcash`;
+`scripts/checks.sh` and `doppler run -- pnpm test` inject them), `.env` as the
+no-doppler fallback, GitHub Actions secrets in CI. Specs that need a service
+name the missing prerequisite in a loud skip; they never silently pass.
 
-- **QuickBooks**: one shared sandbox company on the team's Intuit developer app.
-  `QBO_ENVIRONMENT` must be `sandbox`; `e2e/helpers/env.ts` `requireSandbox()`
-  refuses anything else. Realm id via `E2E_QBO_SANDBOX_REALM_ID`.
-- **Gmail**: one dedicated test Google account plays the tenant mailbox
-  (`E2E_GMAIL_TEST_ADDRESS`). Never a personal or customer mailbox — the guard
-  rejects addresses that don't look like a test account.
-- Credentials: from **Doppler** (project `keptcash`; `scripts/checks.sh` and
-  `doppler run -- pnpm test` inject them — see `docs/SETUP.md`), with a local
-  `.env` as the no-doppler fallback; in CI from GitHub Actions secrets. Specs
-  that need externals call `requireSandbox()` and fail loudly when creds are
-  missing — they never silently pass.
-- Sandbox data is shared and mutable: specs create **their own** uniquely-named
-  records (`e2e-<timestamp>` prefixes) and assert on those, never on ambient data.
+| Service | Spec(s) | Needs |
+|---|---|---|
+| QuickBooks sandbox | `qbo-sync`, `qbo-live`, `acceptance` | `QBO_ENVIRONMENT=sandbox` (guarded), `E2E_QBO_SANDBOX_REALM_ID`, `E2E_QBO_REFRESH_TOKEN`, the app's `QBO_CLIENT_ID/SECRET`, and the tenant connected (`connect-sandbox`) |
+| Gmail test mailbox | `email-loop`, `acceptance` | `E2E_GMAIL_TEST_ADDRESS` (must look like a test mailbox), `E2E_GMAIL_TEST_REFRESH_TOKEN`, `GOOGLE_CLIENT_ID/SECRET`; the ONLY address automated sends may reach |
+| Nylas (tenant mailbox, hosted mailbox) | `nylas-loop`, `integrations`, `services` | `NYLAS_API_KEY` etc. and a connected Nylas mailbox on the dev tenant |
+| Gemini (LLM, embeddings) | `services`, `rag`, the AI half of `nylas-loop`/`acceptance` | `GEMINI_API_KEY` with billing; without it the AI steps fail with the provider's message |
+| Deployed site (Dokploy) | `deploy-smoke` | network; `E2E_DEPLOY_URL` (default `https://keptcash.tuiber.com`, `off` to skip) |
+
+Sandbox data is shared and mutable: specs create **their own** uniquely-named
+records (`e2e-<timestamp>` prefixes), assert on those, and clean up.
 
 ### Connecting the sandboxes (`connect-sandbox`)
 
-The live specs (`qbo-sync`, `email-loop`, `acceptance`) need the **tenant's own**
-connections in `integrations`, which the OAuth callbacks normally write after a
-human clicks through a consent screen. `db-reset` drops them, and a fresh machine
-has never had them — so those specs skip, and the suite looks green while proving
-nothing.
+The live specs need the **tenant's own** connections in `integrations`, which
+the OAuth callbacks normally write after a human clicks through a consent
+screen. `db-reset` drops them, and a fresh machine or cloud box has never had
+them — so those specs skip, and the suite looks green while proving nothing.
 
 ```
 scripts/dev-local.sh connect-sandbox     # after `seed`, and after every `db-reset`
@@ -47,25 +129,18 @@ scripts/dev-local.sh connect-sandbox     # after `seed`, and after every `db-res
 
 It exchanges the long-lived refresh tokens already in Doppler
 (`E2E_QBO_REFRESH_TOKEN`, `E2E_GMAIL_TEST_REFRESH_TOKEN`) for the same stored
-credential the callback would persist, reusing the connectors' own token builders
-so the two cannot drift. Dev only: it refuses a production `QBO_ENVIRONMENT`, and
-it stops rather than storing a Gmail grant that is missing a required scope.
+credential the callback would persist. Dev only: it refuses a production
+`QBO_ENVIRONMENT`. `setup.sh` (cloud boxes) runs it automatically. The Nylas
+hosted mailbox is created once per tenant from Integrations (hosted grants are
+capped per Nylas application).
 
-## Auth in e2e
+### Running
 
-One spec proves the real login flow. Every other spec uses
-`e2e/helpers/session.ts` (`authedContext`) — a real login executed once, storage
-state reused. No token/cookie bypass, ever.
-
-It logs in as the seeded dev users (`backend/app/seed_dev.py`, `*@dev.example.com`,
-shared `SEED_ADMIN_PASSWORD`, TOTP from `E2E_TOTP_SECRET`). Seed a fresh local db
-once with `scripts/dev-local.sh seed`; CI runs the same module before e2e.
-
-## Rules
-
-- A red test is triaged (real bug / stale test / env), never assertion-loosened.
-- New feature PR = new or extended spec. The suite compounds.
-- `e2e/test-results/`, `playwright-report/`, `evidence/` are output, never committed.
+```
+cd e2e && doppler run -- pnpm test                       # everything (acceptance skips unless its creds are set)
+cd e2e && doppler run -- pnpm exec playwright test tests/approvals.spec.ts   # one screen
+cd e2e && doppler run -- pnpm exec playwright test tests/acceptance.spec.ts  # §17, ~45 min, real mail
+```
 
 ## Cloud boxes: one isolated stack per agent (crabbox + Daytona)
 
@@ -87,7 +162,9 @@ daytona snapshot create keptcash-test --dockerfile devbox/Dockerfile --context d
 
 Every verb runs under `doppler run --` so the secrets named in `.crabbox.yaml`
 `env.allow` are forwarded over SSH (never synced, never in git). The box has no
-gcloud ADC, so the LLM there authenticates with `GEMINI_API_KEY`.
+gcloud ADC, so the LLM there authenticates with `GEMINI_API_KEY`. `setup.sh`
+seeds the Clerk dev users and replays the sandbox refresh tokens, so the live
+QBO/Gmail specs run on the box too.
 
 ```
 doppler run -- bash cbx.sh up demo          # lease + setup.sh → STACK READY

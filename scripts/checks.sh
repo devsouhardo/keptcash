@@ -18,6 +18,10 @@ run_e2e=1
 echo "== script syntax =="
 bash -n "$ROOT/scripts/dev-local.sh"
 bash -n "$ROOT/scripts/checks.sh"
+bash -n "$ROOT/scripts/lint-invariants.sh"
+
+echo "== invariants (AGENTS.md golden rules as lints) =="
+bash "$ROOT/scripts/lint-invariants.sh"
 
 echo "== backend: ruff + pytest =="
 ( cd "$ROOT/backend" && uv run ruff check . && uv run pytest )

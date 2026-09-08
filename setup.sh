@@ -48,6 +48,11 @@ phase "install"
 ( cd backend && DATABASE_URL="$DB_URL" uv run python -m app.migrate )
 if [ -n "${CLERK_SECRET_KEY:-}" ] && [ -n "${SEED_ADMIN_PASSWORD:-}" ]; then
   ( cd backend && DATABASE_URL="$DB_URL" uv run python -m app.seed_dev )
+  # A fresh box has no QBO/Gmail connections; replay the e2e refresh tokens so
+  # the live specs run instead of skipping (dev-local.sh connect-sandbox does the same).
+  if [ -n "${E2E_QBO_REFRESH_TOKEN:-}" ] && [ -n "${E2E_GMAIL_TEST_REFRESH_TOKEN:-}" ]; then
+    ( cd backend && DATABASE_URL="$DB_URL" uv run python -m app.connect_sandbox ) || echo "[setup] connect-sandbox failed (live specs will skip)"
+  fi
 else
   echo "[setup] seed skipped (CLERK_SECRET_KEY / SEED_ADMIN_PASSWORD not set)"
 fi

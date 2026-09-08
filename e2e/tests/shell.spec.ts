@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../helpers/test";
 import { authedContext } from "../helpers/session";
 
 test("unauthenticated users are sent to Clerk sign-in", async ({ page }) => {

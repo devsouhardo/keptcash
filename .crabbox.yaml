@@ -42,6 +42,12 @@ env:
     - GOOGLE_CLOUD_PROJECT
     - GOOGLE_CLOUD_LOCATION
     - GEMINI_API_KEY               # the box has no gcloud ADC; this is how the LLM authenticates there
+    - NYLAS_API_KEY                # mail via Nylas (#140): send/poll on the box, and the services spec's key probe
+    - NYLAS_CLIENT_ID
+    - NYLAS_API_URI
+    - NYLAS_REDIRECT_URI
+    - NYLAS_WEBHOOK_SECRET
+    - NYLAS_AGENT_DOMAIN
     - LLM_MODEL_DIAGNOSIS
     - LLM_MODEL_CLASSIFY
     - LLM_MODEL_DRAFT

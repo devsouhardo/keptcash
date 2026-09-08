@@ -62,6 +62,8 @@ export async function testMailboxAccessToken(creds: GmailTestCredentials): Promi
 export interface PolledGmailMessage {
   id: string;
   subject: string;
+  /** Gmail's labels on the message; "SPAM" here is a deliverability finding, not a delivery failure. */
+  labels: string[];
 }
 
 /**
@@ -81,7 +83,8 @@ export async function pollForGmailMessage(
   const token = await testMailboxAccessToken(creds);
 
   const escaped = subjectContains.replace(/"/g, '\\"');
-  const query = `subject:"${escaped}" after:${afterSeconds}`;
+  // in:anywhere: a message filed under Spam still ARRIVED; the caller decides what that means.
+  const query = `in:anywhere subject:"${escaped}" after:${afterSeconds}`;
 
   while (Date.now() < deadline) {
     const listRes = await fetch(
@@ -102,10 +105,11 @@ export async function pollForGmailMessage(
         throw new Error(`Gmail message fetch failed: ${detailRes.status}`);
       }
       const detailBody = (await detailRes.json()) as {
+        labelIds?: string[];
         payload?: { headers?: Array<{ name: string; value: string }> };
       };
       const subjectHeader = detailBody.payload?.headers?.find((h) => h.name === "Subject");
-      return { id: found.id, subject: subjectHeader?.value ?? "" };
+      return { id: found.id, subject: subjectHeader?.value ?? "", labels: detailBody.labelIds ?? [] };
     }
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }

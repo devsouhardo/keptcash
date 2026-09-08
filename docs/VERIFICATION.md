@@ -15,7 +15,8 @@ every task, sized so any agent — Claude, Codex, or a human — can follow it.
    scripts/checks.sh                 # stack must be up: scripts/dev-local.sh up
    ```
    (`--no-e2e` mid-development; never for the pre-PR run. It expands to:
-   backend `ruff`+`pytest`, frontend `tsc`+`next build`, e2e `playwright test`.)
+   `scripts/lint-invariants.sh` (the golden rules as greps, each hit prints its
+   fix), backend `ruff`+`pytest`, frontend `tsc`+`next build`, e2e `playwright test`.)
    Red is information: real bug → fix code; stale test → update only if the issue
    changed that contract. **Never weaken or delete an assertion to go green.**
 5. **Drive the real app.** Bring the stack up (`scripts/dev-local.sh up`), walk

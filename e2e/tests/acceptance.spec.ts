@@ -1,5 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
-import { API_URL, requireSandbox } from "../helpers/env";
+import { expect, test } from "../helpers/test";
+import { api, apiRequest, auditFor, isoDate, usd, type AuditItem } from "../helpers/api";
+import { requireSandbox } from "../helpers/env";
 import {
   fetchOriginalHeaders,
   pollForGmailMessage,
@@ -17,7 +18,7 @@ import {
   type QboArtifacts,
   type QboSession,
 } from "../helpers/qbo";
-import { authedContext, clerkToken } from "../helpers/session";
+import { authedContext } from "../helpers/session";
 
 /**
  * Planning pack §17, verbatim, against the REAL QuickBooks sandbox and the
@@ -61,16 +62,6 @@ type CaseItem = {
 type CaseDetail = CaseItem & {
   draft: { communication_id: string; draft_body: string; sent_body: string | null } | null;
 };
-type AuditItem = {
-  id: string;
-  actor_type: string;
-  action: string;
-  entity_type: string;
-  entity_id: string;
-  before: Record<string, unknown> | null;
-  after: Record<string, unknown> | null;
-  at: string;
-};
 type Integration = { provider: string; status: string };
 type MatchedPayment = {
   id: string;
@@ -79,44 +70,6 @@ type MatchedPayment = {
   invoice: { id: string; number: string };
 };
 type Communication = { id: string; direction: string; classification: string | null };
-
-// Independent of frontend/lib/money.ts on purpose (layered check).
-function usd(cents: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
-}
-
-function isoDate(daysFromToday: number): string {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() + daysFromToday);
-  return d.toISOString().slice(0, 10);
-}
-
-/**
- * Fetches a FRESH Clerk token per call rather than accepting one captured
- * earlier: a Clerk session token lives ~60s, but this spec's `expect.poll`
- * loops run for minutes (up to `SYNC_TO_CASE_MS` = 20min) waiting on real
- * QBO sync / LLM diagnosis / LLM draft generation, so a token captured once
- * at the top of the test reliably expires mid-poll on any real (non-instant)
- * run — this bit only surfaces once the suite runs against genuinely live,
- * slow externals rather than a fast mocked backend.
- */
-async function api<T>(page: Page, path: string): Promise<T> {
-  const token = await clerkToken(page);
-  const res = await page.request.get(`${API_URL}${path}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  expect(res.ok(), `${path}: ${await res.text()}`).toBe(true);
-  return (await res.json()) as T;
-}
-
-/** Oldest-first audit trail of one entity (the API pages newest-first). */
-async function auditFor(page: Page, entityType: string, entityId: string) {
-  const { items } = await api<{ items: AuditItem[] }>(
-    page,
-    `/audit?entity_type=${entityType}&entity_id=${entityId}&limit=100`,
-  );
-  return items.reverse();
-}
 
 /** A skip nobody can miss: the list reporter prints skips without their
  * reason, so the reason goes to stderr as well as the test annotation. */
@@ -219,9 +172,7 @@ test.describe("planning pack §17 acceptance scenario", () => {
         poReference: `PO-${stamp}`,
       });
 
-      const triggered = await page.request.post(`${API_URL}/integrations/qbo/sync`, {
-        headers: { Authorization: `Bearer ${await clerkToken(page)}` },
-      });
+      const triggered = await apiRequest(page, "POST", "/integrations/qbo/sync");
       expect(triggered.status(), await triggered.text()).toBe(202);
 
       await expect
@@ -414,9 +365,7 @@ test.describe("planning pack §17 acceptance scenario", () => {
         amountCents,
         txnDate: isoDate(1),
       });
-      const triggered = await page.request.post(`${API_URL}/integrations/qbo/sync`, {
-        headers: { Authorization: `Bearer ${await clerkToken(page)}` },
-      });
+      const triggered = await apiRequest(page, "POST", "/integrations/qbo/sync");
       expect(triggered.status(), await triggered.text()).toBe(202);
 
       await expect

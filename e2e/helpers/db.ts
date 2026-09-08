@@ -23,8 +23,15 @@ export function deleteSeededCustomers(customerIds: string[]): void {
   const ids = customerIds.map((id) => `'${id}'`).join(", ");
   const invoices = `select id from invoices where customer_id in (${ids})`;
   const cases = `select id from collection_cases where invoice_id in (${invoices})`;
+  const runs = `select id from agent_runs where case_id in (${cases})`;
   sql(`
-    delete from agent_actions where agent_run_id in (select id from agent_runs where case_id in (${cases}));
+    delete from jobs where payload->>'case_id' in (select id::text from collection_cases where invoice_id in (${invoices}));
+    -- audit_log is append-only for the app; only its FK to a seeded agent_run
+    -- forces this test-owned exception, scoped to those runs' rows.
+    alter table audit_log disable trigger audit_log_append_only;
+    delete from audit_log where agent_run_id in (${runs});
+    alter table audit_log enable trigger audit_log_append_only;
+    delete from agent_actions where agent_run_id in (${runs});
     delete from agent_runs where case_id in (${cases});
     delete from promises_to_pay where case_id in (${cases});
     delete from approvals where case_id in (${cases});

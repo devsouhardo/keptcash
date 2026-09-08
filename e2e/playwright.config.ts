@@ -1,10 +1,14 @@
 import { defineConfig } from "@playwright/test";
 
-// The suite NEVER boots the app. Run `scripts/dev-local.sh up` first (or CI does the same).
+// The suite NEVER boots the app. Run `scripts/dev-local.sh up` first (or CI /
+// `cbx.sh up` does the same); global.setup.ts refuses to start otherwise.
 export default defineConfig({
   testDir: "./tests",
-  timeout: 30_000,
-  // Every spec signs in to the same dev tenant and several seed rows into it, so
+  // `next dev` compiles a route on its first request; the worker-driven specs
+  // wait on real 5s polling passes and set their own longer budgets.
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
+  // Every spec signs in to the same dev tenant and seeds rows into it, so
   // specs that compare the screen against the API race each other in parallel.
   workers: 1,
   retries: process.env.CI ? 1 : 0,
