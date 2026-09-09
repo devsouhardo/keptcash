@@ -16,12 +16,11 @@ logs. Produces: `signals/` entries for anything durable, or a Timeline note when
 
 ## Current focus
 `e2e` has been red on every CI run since #252 (2026-09-08T19:40Z) — see [[e2e-suite-red-since-252]].
-Bucket A (5 tests failing identically on every run) is filed as issue #163 (parent) with sub-issues
-#164 (auth deep-link, high), #165 (webhook 500, high), #166 (KPI tile, high), #167 (aria-current,
-low), #168 (Nylas input, low). All 5 are now fixed, TDD'd against their named spec, and shipped as individual PRs: #164→PR #183,
-#165→PR #182, #166→PR #180, #167→PR #185, #168→PR #186. #164/#165/#166 merged to `main` and
-auto-closed; #167/#168 were still waiting on their `e2e` CI job when last checked, so #163
-(parent) stays open until those two close.
+**Bucket A is closed out.** All 5 sub-issues (#164 auth deep-link, #165 webhook 500, #166 KPI tile,
+#167 aria-current, #168 Nylas input) are fixed, TDD'd against their named spec, verified green in
+real GitHub Actions CI on each PR branch, and merged to `main`: #164→PR #183, #165→PR #182,
+#166→PR #180, #167→PR #185, #168→PR #186. Parent issue #163 closed 2026-09-09 with its sub-issue
+checklist updated to link each PR.
 Bucket B (3 CI-environment gaps) is filed as #169 (parent) with
 sub-issues #170 (missing QBO secrets window, high), #171 (stale QBO refresh token, medium), #172
 (Gemini billing empty, medium). Bucket C (2 of the always-skipped tests — the 2 not already covered
@@ -30,8 +29,8 @@ sandbox, medium). Separately, the `Acceptance (§17)` nightly workflow (a differ
 domain) failed its first non-trivial run over a Vertex AI/`GCP_SA_KEY` dependency neither job
 actually needed — root-caused, fixed by dropping Vertex entirely in favor of `GEMINI_API_KEY`
 (already used everywhere else in this repo), verified live, and #176/#177/#178 all closed via
-PR #179 (open, not yet merged) — see [[acceptance-yml-gcp-auth-gap]]. Next: pick up the
-high-priority sub-issues from buckets A/B/C, and get #179 merged.
+PR #179 (merged) — see [[acceptance-yml-gcp-auth-gap]]. Next: pick up bucket B (#169-172) and
+bucket C (#173-175).
 
 ## Backlog
 - [x] File issues for bucket A (the 5 always-failing tests) — #163 (parent) with sub-issues
@@ -48,17 +47,26 @@ high-priority sub-issues from buckets A/B/C, and get #179 merged.
       embeddings — no Vertex embeddings path exists in this repo). PR #179 drops Vertex entirely
       instead of adding the secret or a guard. Verified live (see [[acceptance-yml-gcp-auth-gap]]).
       #176/#177/#178 closed with updates explaining the actual resolution.
-- [ ] Get PR #179 reviewed + merged
+- [x] Get PR #179 reviewed + merged
 - [x] Fix bucket A's 5 sub-issues (#164-168) — each TDD'd against its named `e2e` spec line, run in
       parallel via Codex/Orca orchestration (isolated worktrees; the shared `dev-local.sh` stack's
       fixed ports/tmux session meant serializing local reproduction, real GitHub CI did not have that
-      constraint). #164/#165/#166 merged to `main` (PR #183/#182/#180); #167/#168 (PR #185/#186) open,
-      CI in flight.
-- [ ] Merge PR #185 (#167) and #186 (#168) once their `e2e` job finishes, confirm #163 auto-closes
+      constraint).
+- [x] Merge PR #183/#182/#180/#185/#186 (#164-168), each once its own `e2e` CI job confirmed the
+      named spec green; close parent #163 (checklist updated with PR links, closed 2026-09-09).
+      Cancelled every merge-triggered CI run afterward (main's `e2e` is a known long red run —
+      no value re-proving the bucket-A regressions per-PR evidence already covers).
+- [x] Delete the 6 now-merged branches (`git push origin --delete`, cross-checked against GitHub's
+      merged-PR list rather than `git branch --merged`, since squash merges break ancestry-based
+      detection) — kept branches with open PRs and one PR-less orphan (`fix/e2e-live-coverage`,
+      unexamined).
 - [ ] Re-run `e2e` on current `main` once #169/#173 also land, to confirm bucket B is actually fixed
       too (bucket A is now confirmed per-PR in real CI; last full-suite-on-main red run was #258)
-- [ ] After #179 merges, watch the next scheduled `Acceptance (§17)` nightly run to confirm it stays
-      green outside a manual dispatch too
+- [ ] Watch the next scheduled `Acceptance (§17)` nightly run to confirm it stays green outside a
+      manual dispatch too (PR #179 merged 2026-09-09)
+- [ ] `ci-secrets` (new sibling loop, opened by PR #181/#170) fixed the QBO-secrets-missing bucket-B
+      symptom with a fail-fast preflight; its own backlog (Doppler→GH-Actions auto-sync cutover) is
+      out of scope here but worth tracking from this domain too
 
 ## Evidence & analysis
 [[e2e-suite-red-since-252]]
@@ -129,3 +137,17 @@ exact spec) — #164/#165/#166 (PR #183/#182/#180) came back green in CI and wer
 `main`; #167/#168 (PR #185/#186) were still mid-CI when checked. No AI attribution in any commit/PR
 per standing preference; none of the 5 PRs were merge-auto-approved blanket — each was reviewed and
 merged individually once its CI confirmed the fix.
+2026-09-09 | bucket A closed out — #185 (#167) and #186 (#168) finished CI green on their named
+specs (`invoices.spec.ts:57`, `integrations.spec.ts:102`) and were merged the same way as the first
+three. Every merge-triggered CI run on `main` was cancelled immediately after merge (8 runs across
+the 5 PRs) rather than left to burn ~35min each re-proving the still-open bucket-A/B regressions
+that per-PR CI already covered. Separately reviewed and merged PR #181 (#170, a different
+contributor's fix: a fail-fast secrets preflight in `ci.yml`'s `e2e` job) — its branch had a real
+merge conflict against this session's own `LOG.md`/`CLAUDE.md` edits (cut before them), resolved by
+merging `main` into the PR branch and keeping both sets of entries in order. Verified #181 by diffing
+CI run #252 (baseline, no QBO secrets, 9 failed) against #265 (#181's own CI, secrets present): the
+5 QBO-caused failures (`rbac.spec.ts:36`, `engine-loop.spec.ts:50`, `integrations.spec.ts:75`,
+`services.spec.ts:50`, `lifecycle.spec.ts:43`) are all gone, confirming the preflight's target
+symptom is fixed (bucket B's root secrets gap, not the guard itself, since all secrets were already
+present when #265 ran). With all 5 sub-issues closed, closed parent #163 with a comment linking each
+PR and updated its sub-issue checklist. Deleted the 6 merged branches afterward (see Backlog).

@@ -439,3 +439,16 @@ Refs: PR #180, #182, #183 (merged), PR #185, #186 (open), domains/e2e-ci-watch/R
 ## 2026-09-09 · ci-secrets loop created + first run · #ops
 What: new loop owning the Doppler->GH Actions->runner credential path; first run confirmed issue #170's QBO secrets were absent (not rotated) until a bulk re-push at 02:55Z, and shipped a fail-fast preflight step in ci.yml's e2e job.
 Refs: domains/ci-secrets/README.md (new), .github/workflows/ci.yml, issue #170.
+
+## 2026-09-09 · #163 closed: all 5 bucket-A e2e regressions merged; #170 verified and merged too · #e2e #ops
+What: merged PR #185 (#167) and #186 (#168), each confirmed green on its named `e2e` spec in real
+CI first — completing bucket A (#164-168, PR #183/#182/#180/#185/#186). Closed parent #163 with its
+sub-issue checklist updated to link every PR. Also reviewed and merged PR #181 (#170, a
+different contributor's CI-secrets preflight fix) after resolving a real merge conflict against
+this session's own doc edits, and independently verified it by diffing CI run #252 against #265:
+the 5 QBO-caused failures it targeted are gone, no new ones introduced. Cancelled all 8
+merge-triggered CI runs across the 5 PRs rather than let a known-long, known-red `e2e` job re-run
+per merge. Deleted the 6 now-merged remote branches (cross-checked against GitHub's PR-merged
+state, not git ancestry, since squash merges break `--merged` detection).
+Refs: PR #185, #186, #181 (all merged), issue #163 (closed), domains/e2e-ci-watch/README.md
+(updated).
