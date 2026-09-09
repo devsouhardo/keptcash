@@ -12,13 +12,19 @@ function bucketHref(bucket: Bucket | null): string {
   return bucket ? `/invoices?bucket=${bucket}` : "/invoices";
 }
 
+function normalizeBucketParam(bucket: string): Bucket {
+  // A literal `+` in a query string is decoded as a space, so the 90+ bucket
+  // arrives from Next's searchParams as "90 " even though the URL is correct.
+  return (bucket === "90 " ? "90+" : bucket) as Bucket;
+}
+
 export default async function InvoicesPage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { bucket: bucketParam } = await searchParams;
-  const activeBucket = typeof bucketParam === "string" ? (bucketParam as Bucket) : null;
+  const activeBucket = typeof bucketParam === "string" ? normalizeBucketParam(bucketParam) : null;
 
   const { getToken } = await auth();
 
