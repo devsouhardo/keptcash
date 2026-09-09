@@ -37,6 +37,9 @@ export DB_PORT="${DB_PORT:-5433}"
 API_PORT="${API_PORT:-8000}"
 WEB_PORT="${WEB_PORT:-3000}"
 DB_URL="${DATABASE_URL:-postgresql://app:app@localhost:${DB_PORT}/keptcash}"
+# Per-user so a shared box (the tuiber VPS) never has one account's stale,
+# unwritable /tmp/*.log block another account's run.
+LOG_DIR="${LOG_DIR:-/tmp/keptcash-$(id -un)}"; mkdir -p "$LOG_DIR"
 WEB_URL="http://localhost:${WEB_PORT}"
 API_URL="http://localhost:${API_PORT}"
 # The api verifies the Clerk token's azp against this list; the web origin here must be on it.
@@ -56,9 +59,9 @@ elif [ -S /var/run/docker.sock ]; then
   echo "[setup] dockerd failed: /var/run/docker.sock exists but is not accessible — add this user to the docker group"; exit 1
 else
   echo "[setup] starting docker daemon…"
-  sudo dockerd >/tmp/dockerd.log 2>&1 &
+  sudo dockerd >"$LOG_DIR"/dockerd.log 2>&1 &
   for _ in $(seq 1 40); do docker info >/dev/null 2>&1 && break; sleep 1; done
-  docker info >/dev/null 2>&1 || { echo "[setup] dockerd failed"; tail -30 /tmp/dockerd.log; exit 1; }
+  docker info >/dev/null 2>&1 || { echo "[setup] dockerd failed"; tail -30 "$LOG_DIR"/dockerd.log; exit 1; }
   sudo chmod 666 /var/run/docker.sock 2>/dev/null || true
 fi
 phase "docker up"
@@ -95,16 +98,16 @@ if up "$API_PORT/healthz"; then
   echo "[setup] api already up"
 else
   echo "[setup] starting api + worker…"
-  ( cd backend && DATABASE_URL="$DB_URL" nohup uv run uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT" >/tmp/api.log 2>&1 & )
-  ( cd backend && DATABASE_URL="$DB_URL" nohup uv run python -m app.worker >/tmp/worker.log 2>&1 & )
-  wait_for "$API_PORT/healthz" || { echo "[setup] dev server not up: api"; tail -20 /tmp/api.log; exit 1; }
+  ( cd backend && DATABASE_URL="$DB_URL" nohup uv run uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT" >"$LOG_DIR"/api.log 2>&1 & )
+  ( cd backend && DATABASE_URL="$DB_URL" nohup uv run python -m app.worker >"$LOG_DIR"/worker.log 2>&1 & )
+  wait_for "$API_PORT/healthz" || { echo "[setup] dev server not up: api"; tail -20 "$LOG_DIR"/api.log; exit 1; }
 fi
 if up "$WEB_PORT"; then
   echo "[setup] web already up"
 else
   echo "[setup] starting web…"
-  ( cd frontend && API_URL="$API_URL" nohup pnpm exec next dev -H 127.0.0.1 -p "$WEB_PORT" >/tmp/web.log 2>&1 & )
-  wait_for "$WEB_PORT" || { echo "[setup] dev server not up: web"; tail -20 /tmp/web.log; exit 1; }
+  ( cd frontend && API_URL="$API_URL" nohup pnpm exec next dev -H 127.0.0.1 -p "$WEB_PORT" >"$LOG_DIR"/web.log 2>&1 & )
+  wait_for "$WEB_PORT" || { echo "[setup] dev server not up: web"; tail -20 "$LOG_DIR"/web.log; exit 1; }
 fi
 phase "servers up"
 

@@ -151,7 +151,7 @@ loop can verify with the laptop idle. Two providers, chosen in `.crabbox.yaml`:
 
 | Provider | When | Notes |
 |---|---|---|
-| `ssh` (default) — the tuiber VPS, `lcteam@46.62.232.186` | live specs, anything that needs the internet | Full egress, no exec cap. **One lease per host.** Production Dokploy runs on the same box, so the stack uses ports **3100/8100/5533** (`cbx.sh` passes them; Dokploy owns 3000). Data volume is kept between runs. One-time tools: `ssh tuiber 'bash -s' < devbox/vps-bootstrap.sh`. |
+| `ssh` (default) — the tuiber VPS, `crabbox@46.62.232.186` | live specs, anything that needs the internet | Full egress, no exec cap. **One lease per host.** Production Dokploy runs on the same box, so the stack uses ports **3100/8100/5533** (`cbx.sh` passes them; Dokploy owns 3000). Data volume is kept between runs. One-time tools: `ssh crabbox 'bash -s' < devbox/vps-bootstrap.sh`. **Collaborator keys go on the `crabbox` user**, not `lcteam` — that account is the box's shared no-sudo runner (its own rootless docker, mise toolchain, `~/work`); `lcteam` is the admin/Dokploy account. |
 | `daytona` (`CBX_PROVIDER=daytona`) — snapshot `keptcash-test` | many parallel boxes, seeded/worker specs only | Isolated per lease, but its egress resets TLS to Hetzner/Fastly/AWS hosts (Intuit, Nylas, the deployed site), so live specs skip or fail there. Snapshot: `daytona snapshot create keptcash-test --dockerfile devbox/Dockerfile --context devbox --cpu 4 --memory 8 --disk 10` after `daytona login`; auth via `DAYTONA_API_KEY` (Doppler `keptcash/dev` or `~/.config/crabbox/env`). |
 
 One-time: `brew install openclaw/tap/crabbox` (+ `daytonaio/cli/daytona` for that

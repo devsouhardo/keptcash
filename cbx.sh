@@ -26,6 +26,10 @@ else
 fi
 PORTS="WEB_PORT=$WEB_PORT API_PORT=$API_PORT DB_PORT=$DB_PORT"
 TUNNEL_PORTS="3000:localhost:$WEB_PORT 8000:localhost:$API_PORT"
+# Expanded ON THE BOX (single-quoted here): matches setup.sh's LOG_DIR, so a
+# shared box keeps one account's logs out of another's way.
+RLOGDIR='/tmp/keptcash-$(id -un)'; RLOG="$RLOGDIR/setup.log"
+
 # No-doppler fallback only: under `doppler run` the .env template (empty values)
 # must not clobber the real secrets.
 [ -z "${DOPPLER_PROJECT:-}" ] && [ -f .env ] && { set -a; . ./.env; set +a; }
@@ -57,22 +61,22 @@ up)
   # setup.sh is backgrounded and polled with --no-sync: Daytona caps an exec at
   # 60s, and a plain `run` re-syncs the tree, which would corrupt the install in flight.
   echo "▸ starting setup.sh on the box (ports web $WEB_PORT api $API_PORT db $DB_PORT)…"
-  R "$ID" -- bash -lc "unset NODE_OPTIONS; $PORTS setsid bash setup.sh >/tmp/setup.log 2>&1 </dev/null & echo started" >/dev/null
+  R "$ID" -- bash -lc "unset NODE_OPTIONS; mkdir -p $RLOGDIR; $PORTS setsid bash setup.sh >$RLOG 2>&1 </dev/null & echo started" >/dev/null
   echo "▸ waiting for ${READY_MARKER} (first run pulls images — a few min)…"
   for _ in $(seq 1 90); do
-    RN "$ID" -- bash -lc "grep -q '${READY_MARKER}' /tmp/setup.log" >/dev/null 2>&1 \
+    RN "$ID" -- bash -lc "grep -q '${READY_MARKER}' $RLOG" >/dev/null 2>&1 \
       && { echo "✓ ${READY_MARKER} — app on the box at localhost:${WEB_PORT}"; exit 0; }
-    RN "$ID" -- bash -lc 'grep -qiE "dockerd failed|services failed|dev server not up" /tmp/setup.log' >/dev/null 2>&1 \
-      && { echo "✗ setup failed:"; RN "$ID" -- bash -lc 'tail -15 /tmp/setup.log'; exit 1; }
+    RN "$ID" -- bash -lc "grep -qiE 'dockerd failed|services failed|dev server not up' $RLOG" >/dev/null 2>&1 \
+      && { echo "✗ setup failed:"; RN "$ID" -- bash -lc "tail -15 $RLOG"; exit 1; }
     sleep 10
   done
-  echo "✗ timed out:"; RN "$ID" -- bash -lc 'tail -15 /tmp/setup.log'; exit 1
+  echo "✗ timed out:"; RN "$ID" -- bash -lc "tail -15 $RLOG"; exit 1
   ;;
 
 e2e)    ID="$(resolve_id)"; shift 2 || true
         RN "$ID" -- bash -lc "cd e2e && WEB_URL=http://localhost:$WEB_PORT API_URL=http://localhost:$API_PORT E2E_DATABASE_URL=postgresql://app:app@localhost:$DB_PORT/keptcash pnpm test $*" ;;
 
-logs)   RN "$(resolve_id)" -- bash -lc 'tail -40 /tmp/setup.log' ;;
+logs)   RN "$(resolve_id)" -- bash -lc "tail -40 $RLOG" ;;
 
 tunnel)
   ID="$(resolve_id)"

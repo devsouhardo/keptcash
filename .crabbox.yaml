@@ -11,8 +11,12 @@ static:
   # The host is deliberately NOT here: crabbox refuses to forward secrets to a
   # repo-configured destination. Approve it per machine with
   # `CRABBOX_STATIC_HOST=46.62.232.186` in ~/.config/crabbox/env (cbx.sh sources it).
-  user: lcteam
-  workRoot: /home/lcteam/crabbox   # one workdir per lease under here
+  #
+  # `crabbox` is the shared no-sudo runner account (rootless docker of its own,
+  # mise toolchain, ~/work). Collaborators' keys go on THIS user, not lcteam —
+  # lcteam is the admin/Dokploy account and its authorized_keys is not the team's.
+  user: crabbox
+  workRoot: /home/crabbox/work     # one workdir per lease under here
 daytona:
   snapshot: keptcash-test          # built from devbox/Dockerfile
   workRoot: /home/daytona/crabbox
