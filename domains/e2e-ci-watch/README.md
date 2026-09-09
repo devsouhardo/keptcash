@@ -47,8 +47,14 @@ mismatch (migration 0015) plus `ci.yml` never starting the `vectorizer` service.
 (A, B, C) are now closed. One more new finding, unrelated to either PR: #192 (QBO sandbox
 rate-limited from today's own cumulative live-testing volume — a false-positive-looking cascade of
 `qbo-live`/`qbo-sync`/`services.spec.ts` failures in #172's own merge-verification run, traced back
-to request volume, not code). Next: nothing bucket-shaped is open; #190/#191/#192 are standalone
-follow-ups.
+to request volume, not code). A fresh baseline run on `main` (34375507055, the first run all day
+not mid-verification of some PR) surfaced one more real finding: `invoices.spec.ts:57` fails the
+*exact same assertion* deterministically, not randomly — filed and fixed as #193 (PR #194).
+#192 (QBO throttle) got a real, minimal, well-scoped fix too (PR #195, dispatched to a Sonnet
+high-effort worker): enriched the already-correct 429 handling's error message with Intuit's own
+fault detail, and a deliberate decision *not* to demote `qbo-live.spec.ts` to nightly, argued
+in the PR body. Next: nothing bucket- or issue-shaped is open; #190/#191 remain as standalone
+follow-ups (#192/#193 closed).
 
 ## Backlog
 - [x] File issues for bucket A (the 5 always-failing tests) — #163 (parent) with sub-issues
@@ -98,12 +104,35 @@ follow-ups.
       stop consuming new grants
 - [ ] #191 — classifier/router sent a clear "we'll pay by Friday" reply to `HUMAN_REVIEW`
       instead of `PROMISE_TO_PAY`; first-ever real signal from `nylas-loop.spec.ts` in CI
-- [ ] #192 — QBO sandbox company rate-limited (429) from today's cumulative live-CI testing
-      volume; no code fix, should self-resolve with idle time, consider whether
-      `qbo-live.spec.ts` needs to run less often
-- [ ] Re-run `e2e` on current `main` fresh (not mid-verification) to see the real baseline now
-      that buckets A, B, and C are all closed — every run today was itself part of one PR's
-      verification, none is a clean "just see where main stands" read
+- [x] Re-run `e2e` on current `main` fresh (not mid-verification) to see the real baseline now
+      that buckets A, B, and C are all closed. Result (run 34375507055): 89 passed, 1 hard fail
+      (`invoices.spec.ts:57`, filed as #193), 2 flaky (`email-loop.spec.ts`, `qbo-live.spec.ts`),
+      5 skipped (4 deliberate fixmes + `nylas-loop.spec.ts` on #190). `acceptance.spec.ts` (§17)
+      passed for real in the regular `e2e` job for the first time (18.1m) — the sandbox is now
+      fully wired enough to run it, not just self-skip.
+- [x] Root-caused and fixed #193 — `invoices.spec.ts:57` always failed the identical assertion
+      (line 88, the `notDue` fixture, never line 87's `settled`) across all 6 runs today: `/invoices
+      ?limit=100` orders `due_date asc` and truncates server-side, and `notDue` (due 10 days in the
+      *future*) always sorts last, so it silently drops off the page once the tenant has ~100+
+      other invoices — which now happens routinely since #171/#174/#175 made `qbo_sync` run
+      continuously against a real, ever-growing QBO sandbox company. Not a product bug — the
+      test wrongly assumed its own seeded row would land on page 1 of an unbounded list. Fixed by
+      checking `GET /invoices/{id}` instead (PR #194, merged); re-run confirmed 0 hard failures for
+      the first time all day (91 passed, 1 unrelated flake, 5 skipped).
+- [x] Fix #192 — dispatched to a Sonnet-high-effort Orca worker. Investigated both of the issue's
+      own suggested angles rather than implementing either speculatively: (1) `qbo_sync`'s 429
+      handling turned out to already be correct (typed `QBORateLimitError`, backed off via the
+      shared `retry_or_fail` policy) — only the message was a generic "QBO API rate limited the
+      sync" with none of what Intuit actually sent; enriched it with the fault detail + `Retry-After`
+      so a human sees "sandbox throttle" not a mystery. (2) considered demoting `qbo-live.spec.ts`
+      to nightly (parallel to `acceptance.spec.ts`) but argued against it in the PR body — that
+      spec's own doc comment already frames it as the deliberately-light every-PR real-QBO smoke
+      test, and today's throttle came from a multi-PR verification burst, not its everyday
+      footprint; cutting per-PR coverage to guard against a burst that resolves itself on its own
+      would be the wrong trade. PR #195 needed a merge-conflict resolve to pick up #193/#194 (clean,
+      no conflicts) and 2 reruns for an unrelated Google Chrome apt-repo outage (`Hash Sum
+      mismatch` fetching `dl.google.com`'s package index, nothing to do with this repo) before
+      landing fully green (91 passed, 1 unrelated flake, 5 skipped). Merged 2026-09-09.
 - [ ] Watch the next scheduled `Acceptance (§17)` nightly run to confirm it stays green outside a
       manual dispatch too (PR #179 merged 2026-09-09)
 - [ ] `ci-secrets` (new sibling loop, opened by PR #181/#170) fixed the QBO-secrets-missing bucket-B
@@ -267,3 +296,34 @@ closed #171 and parent #169 with comments explaining what each ticket got wrong 
 "stale token" nor #172's "billing" framing was the real cause) and cross-linking #192. Cancelled
 every merge-triggered `push` CI run on `main` after each merge (including two from an earlier
 docs-only KB commit, on request).
+2026-09-09 | fresh baseline + #193 found and fixed — pushed an empty commit (`ci.yml` has no
+`workflow_dispatch` trigger) to get the first real "just see where main stands" `e2e` run all day
+(34375507055), on request. Result: 89 passed, 1 hard failure, 2 flaky, 5 skipped —
+`acceptance.spec.ts` (§17) passed for real for the first time in the regular job (18.1m), not
+just its own nightly workflow. The 1 hard failure, `invoices.spec.ts:57`, was asked to be
+investigated: pulled the exact failure detail from all 6 of today's independent runs (different
+PRs, different diffs) and found it was the *identical* assertion every single time (line 88, the
+`notDue` fixture) — never line 87's `settled` — which ruled out ordinary flakiness. Read
+`backend/app/routes/invoices.py`: `GET /invoices?limit=100` orders `due_date asc` and truncates
+server-side; `notDue` (due 10 days in the *future*) always sorts last, so it silently drops off
+the page once ~100+ other invoices exist with earlier due dates — a threshold only routinely
+crossed since #171/#174/#175 made `qbo_sync` run continuously against a real, ever-growing QBO
+sandbox company. Filed #193, fixed by checking `GET /invoices/{id}` instead of a list page (PR
+#194) — immune to how many other invoices exist. Verified live: re-run came back with 0 hard
+failures for the first time all day (91 passed, 1 unrelated flake, 5 skipped). Merged, closed
+#193 (auto), cancelled the resulting merge-triggered CI runs.
+2026-09-09 | #192 fixed — dispatched to a Sonnet-high-effort Orca worker (same Run as bucket C's
+workers), reusing the existing orchestration Run rather than creating a new one. It investigated
+both of #192's own suggested angles for real rather than implementing either speculatively:
+`qbo_sync`'s 429 handling was already correct (typed error, backed off via the shared retry
+policy) — only the message was generic, so it now folds in Intuit's fault detail + `Retry-After`;
+and it considered but argued against demoting `qbo-live.spec.ts` to nightly, citing the spec's
+own doc comment (it's deliberately the light every-PR smoke test, distinct from
+`acceptance.spec.ts`) and that today's throttle was a multi-PR verification burst, not
+`qbo-live`'s everyday footprint. Reviewed the diff myself before merging (small, well-tested,
+`_throttle_message()` degrades safely with no body/header). PR #195 needed one clean
+merge-conflict resolve (picking up #193/#194, no conflicts) and 2 reruns for an unrelated Google
+Chrome apt-repo outage (`Hash Sum mismatch` on `dl.google.com`, waited 10 minutes, retried,
+recovered) before landing fully green. Merged, closed #192 (auto), cancelled the resulting
+merge-triggered CI runs. Nothing bucket- or issue-shaped remains open in this domain; #190/#191
+are the only standing follow-ups.

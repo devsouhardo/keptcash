@@ -506,3 +506,20 @@ neither #171's "stale token" nor #172's "billing" framing was the real cause, ma
 own pattern earlier today.
 Refs: PR #184, #187 (merged), issues #169/#171 (closed), #192 (new),
 domains/e2e-ci-watch/README.md (updated).
+
+## 2026-09-09 · fresh baseline finds #193, both it and #192 fixed and merged · #e2e #ops
+What: pushed an empty commit to get the first non-mid-verification `e2e` baseline read all day —
+89 passed, 1 hard fail, 2 flaky, 5 skipped; `acceptance.spec.ts` §17 passed for real in the
+regular job for the first time. The 1 hard fail, `invoices.spec.ts:57`, turned out to be a
+deterministic bug (same exact assertion in all 6 of today's runs, never the sibling one): its
+`notDue` fixture always sorts last in `GET /invoices?limit=100`'s `due_date asc` order and drops
+off the page once ~100+ other invoices exist — now routine since #171/#174/#175 made `qbo_sync`
+run continuously against a growing real sandbox company. Filed #193, fixed by checking
+`GET /invoices/{id}` instead (PR #194) — verified 0 hard failures on re-run. Separately dispatched
+#192 to a Sonnet-high-effort Orca worker: found `qbo_sync`'s 429 handling was already correct and
+only enriched its error message with Intuit's own fault detail, and argued (in the PR, reviewed
+before merging) against demoting `qbo-live.spec.ts` to nightly — today's throttle was a
+verification-burst artifact, not that spec's everyday footprint. PR #195 merged after a clean
+conflict resolve and 2 reruns past an unrelated Google Chrome apt-repo outage. Nothing
+bucket/issue-shaped remains open in `e2e-ci-watch`.
+Refs: PR #194, #195 (merged), issues #193/#192 (closed), domains/e2e-ci-watch/README.md (updated).
