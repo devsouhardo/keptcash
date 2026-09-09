@@ -23,7 +23,9 @@ real GitHub Actions CI on each PR branch, and merged to `main`: #164→PR #183, 
 checklist updated to link each PR.
 Bucket B (3 CI-environment gaps) is filed as #169 (parent) with
 sub-issues #170 (missing QBO secrets window, high), #171 (stale QBO refresh token, medium), #172
-(Gemini billing empty, medium). Bucket C (2 of the always-skipped tests — the 2 not already covered
+(vectorizer stuck — root-caused as a 1536-vs-3072 embedding-dimension bug, not billing; fixed by
+migration 0015 plus a `ci.yml` fix to start the `vectorizer` service, confirmed green in CI run
+34348243389, PR #187 open, medium). Bucket C (2 of the always-skipped tests — the 2 not already covered
 by #171) is filed as #173 (parent) with sub-issues #174 (Nylas mailbox, medium) and #175 (Gmail
 sandbox, medium). Separately, the `Acceptance (§17)` nightly workflow (a different workflow, same
 domain) failed its first non-trivial run over a Vertex AI/`GCP_SA_KEY` dependency neither job
@@ -171,6 +173,21 @@ CI run #252 (baseline, no QBO secrets, 9 failed) against #265 (#181's own CI, se
 symptom is fixed (bucket B's root secrets gap, not the guard itself, since all secrets were already
 present when #265 ran). With all 5 sub-issues closed, closed parent #163 with a comment linking each
 PR and updated its sub-issue checklist. Deleted the 6 merged branches afterward (see Backlog).
+2026-09-09 | #172 — not billing: the live key embeds fine (HTTP 200). The vectorizer aborted on
+every document because Gemini returned a 3072-dim vector where the column wanted 1536 — 0014
+declared the size to pgai but never to the API. Fixed by
+`backend/migrations/0015_embedding_output_dimensions.sql`; see [[embedding-pipeline]].
+2026-09-09 | #172 CI-environment gap — migration 0015 alone did not turn CI green. CI run
+34339264263 still failed `rag.spec.ts:27`, because the `e2e` job's "Start Postgres" step only
+ever ran `docker compose up -d db`, never starting the `vectorizer` service — so `rag.spec.ts`
+could never pass there regardless of credentials or config. This is squarely a CI-environment
+gap, not a product regression: `test_vectorizer.py` already passed locally against the real
+worker image. Fixed in `ci.yml` by starting `vectorizer` after `db` is healthy and adding
+`GEMINI_API_KEY` to the required-secrets preflight; see [[embedding-pipeline]]. Not yet confirmed
+in a CI run.
+2026-09-09 | #172 confirmed fixed in CI — run 34348243389 is fully green: `rag.spec.ts:27` passes
+in 7.4s and the whole `e2e` job is green (91 passed, 6 skipped). This clears bucket B's #172 item;
+see [[embedding-pipeline]].
 2026-09-09 | bucket C fixed — dispatched #174 and #175 as 2 parallel Sonnet-high-effort Codex-style
 workers via Orca orchestration (`worker-start`, isolated top-level worktrees), briefed with the
 exact schema/pattern investigation already done up front: both tickets' own "needs fresh OAuth

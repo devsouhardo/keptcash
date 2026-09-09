@@ -452,6 +452,23 @@ per merge. Deleted the 6 now-merged remote branches (cross-checked against GitHu
 state, not git ancestry, since squash merges break `--merged` detection).
 Refs: PR #185, #186, #181 (all merged), issue #163 (closed), domains/e2e-ci-watch/README.md
 (updated).
+## 2026-09-09 · embedding-pipeline loop created + first run · #ops #ai #e2e
+What: new loop owning whether uploaded documents actually finish embedding. First run disproved
+#172's prepay-billing premise — the live Gemini key embeds fine (`embedContent` HTTP 200) — and
+found two independent causes instead. Cause 1: 0014 declared 1536 dimensions to the pgai column
+but never to the API, so Gemini returned 3072 and the worker aborted on every document with
+`expected 1536 dimensions, not 3072`; fixed by migration 0015
+(`extra_options => {"dimensions": 1536}`), `test_vectorizer.py` green on a clean db. Cause 2:
+that fix alone did not turn CI green — run 34339264263 still failed `rag.spec.ts:27` because
+`ci.yml`'s `e2e` job only ever started the `db` service, never `vectorizer`, so no worker ran in
+CI at all; fixed by starting `vectorizer` after `db` is healthy and adding `GEMINI_API_KEY` to
+the required-secrets preflight. Both fixes are confirmed: CI run 34348243389 is fully green and
+`rag.spec.ts:27` passes in 7.4s with zero `pending:` occurrences in the log.
+Refs: domains/embedding-pipeline/README.md (new),
+backend/migrations/0015_embedding_output_dimensions.sql (new),
+domains/l4-payments-rag-evals/README.md, domains/e2e-ci-watch/README.md,
+.github/workflows/ci.yml, issue #172.
+
 ## 2026-09-09 · sandbox-grants loop created + first run · #ops #e2e #integrations
 What: new loop owning whether the e2e dev tenant's live OAuth grants are still honoured by the
 provider — distinct from `ci-secrets` (does the value reach the runner) and `e2e-ci-watch` (what

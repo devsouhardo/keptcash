@@ -63,10 +63,17 @@ refresh tokens above.
 - [x] #132 — **PR #138 merged** (`d9b9a41`). `classify_v2`: money 30/30, diagnosis 42/42, injection 30/30, baseline regenerated.
 - [x] #133 — **PR #137 merged** (`bc7429e`). `currency` token branch; xfails flipped.
 - [ ] #41 epic — open until #37's live run passes.
-- [ ] #172 — Gemini embeddings (PR #153) — `GEMINI_API_KEY` is in Doppler dev + prd; the pgai
-      litellm path reaches Google but the project is on prepay billing with zero credits (429).
-      Open until credits land and `test_vectorizer.py` + `test_live_gemini_embedding` pass live.
-      Also blocks `e2e/tests/rag.spec.ts:27` in CI — see `domains/e2e-ci-watch`.
+- [ ] #172 — Gemini embeddings (PR #153) — the prepay-billing premise was wrong: the live key
+      embeds fine (`embedContent` HTTP 200). Two independent causes found instead. Cause 1: 0014
+      passed 1536 to pgai as the column size only, never to the API, so Gemini returned 3072 and
+      the worker aborted every document with `expected 1536 dimensions, not 3072`; fixed by
+      migration 0015 (`extra_options => {"dimensions": 1536}`). Cause 2: fixing that alone did not
+      turn CI green — CI run 34339264263 still failed `rag.spec.ts:27` because `ci.yml`'s `e2e`
+      job only ever started the `db` service, never `vectorizer`, so no worker ran in CI
+      regardless of config; fixed by starting `vectorizer` in that step and adding
+      `GEMINI_API_KEY` to the required-secrets preflight — see [[embedding-pipeline]]. Confirmed
+      green: CI run 34348243389 passes `e2e/tests/rag.spec.ts:27` in 7.4s; PR #187 open, not
+      yet merged.
 - [x] #140 — **PR #141** (backend) + **PR #142** (UI) merged. Nylas mail provider: tenant Gmail/Outlook via Nylas hosted OAuth, or a Nylas-hosted Agent Account; one `store_inbound` for Gmail and Nylas. Live use needs a Nylas account (`NYLAS_*` in Doppler).
 
 ## Evidence & analysis

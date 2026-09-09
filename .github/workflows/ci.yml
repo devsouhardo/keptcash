@@ -108,12 +108,15 @@ jobs:
           SEED_ADMIN_PASSWORD: ${{ secrets.SEED_ADMIN_PASSWORD }}
           E2E_QBO_SANDBOX_REALM_ID: ${{ secrets.E2E_QBO_SANDBOX_REALM_ID }}
           E2E_QBO_REFRESH_TOKEN: ${{ secrets.E2E_QBO_REFRESH_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         # Issue #170: these went absent for ~7.5h and surfaced as 4 unrelated red
-        # tests. One loud step beats four confusing ones.
+        # tests. One loud step beats four confusing ones. GEMINI_API_KEY joined
+        # the list with #172 — without it the vectorizer starts but embeds
+        # nothing, which reads as a hung queue rather than a missing secret.
         run: |
           missing=$(for k in QBO_CLIENT_ID QBO_CLIENT_SECRET CLERK_SECRET_KEY \
             NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY APP_ENCRYPTION_KEY SEED_ADMIN_PASSWORD \
-            E2E_QBO_SANDBOX_REALM_ID E2E_QBO_REFRESH_TOKEN; do
+            E2E_QBO_SANDBOX_REALM_ID E2E_QBO_REFRESH_TOKEN GEMINI_API_KEY; do
               [ -n "${!k}" ] || echo "$k"
             done)
           [ -z "$missing" ] || { echo "::error::GH Actions secrets empty or absent: $(echo $missing | tr '\n' ' ')— re-sync from Doppler project keptcash"; exit 1; }
@@ -124,8 +127,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Start Postgres
-        run: docker compose up -d db && timeout 60 bash -c 'until docker compose exec -T db pg_isready -U app -d keptcash; do sleep 1; done'
+      - name: Start Postgres + the pgai vectorizer
+        # The vectorizer worker runs too, or rag.spec.ts waits 180s for a queue
+        # nothing is draining (issue #172: this step used to start `db` alone).
+        # Migrations run in the next step; the worker polls until they land.
+        run: |
+          docker compose up -d db
+          timeout 60 bash -c 'until docker compose exec -T db pg_isready -U app -d keptcash; do sleep 1; done'
+          docker compose up -d vectorizer
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       - name: Start api + worker
         # The WORKER runs too: the suite drives the engine loop through real
         # jobs (engine-loop, lifecycle) and services.spec asserts it is alive.

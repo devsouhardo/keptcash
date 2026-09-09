@@ -25,4 +25,4 @@ with it; durable KB knowledge goes in a domain's README or a `signal` until that
 Kinds (now): signal.
 Domains (now): foundation-chain, frontend-auth, l1-screens, qbo-sync, l2-case-engine,
 l3-conversation-engine, l4-payments-rag-evals, e2e-ci-watch, ci-secrets,
-sandbox-grants.
+sandbox-grants, embedding-pipeline.

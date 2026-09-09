@@ -69,7 +69,7 @@ ensure_infra() {
   if ! port_up "$DB_PORT"; then
     info "starting Postgres + pgai vectorizer (docker compose)..."
   fi
-  # Idempotent; also (re)starts the vectorizer worker, which needs OPENAI_API_KEY
+  # Idempotent; also (re)starts the vectorizer worker, which needs GEMINI_API_KEY
   # (doppler / .env) to embed — without it the db still works, chunks just wait.
   ( cd "$ROOT" && ${RUN}docker compose up -d >/dev/null )
   # wait until healthy so the api's first db ping succeeds
