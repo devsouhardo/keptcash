@@ -139,6 +139,69 @@ def connect_gmail(tenant_id: UUID) -> str:
     return str(payload.get("scope", ""))
 
 
+def seed_gmail_case(tenant_id: UUID, gmail_address: str) -> UUID:
+    """Seed the one case `email-loop.spec.ts` needs: AWAITING_APPROVAL, with a
+    draft communication and a billing contact pointed at the connected Gmail
+    test mailbox.
+
+    Contacts have no sync path yet in this codebase, so this row can never
+    appear on its own — `email-loop.spec.ts` used to describe it as a manual,
+    one-time insert. It is only safe to call once `connect_gmail` has actually
+    stored a working connection for `gmail_address`: the test's send loop
+    delivers a real email to whatever mailbox this contact names.
+    """
+
+    invoice_number = "E2E-GMAIL-1"
+    draft_body = (
+        f"Subject: Invoice {invoice_number} is 14 days overdue\n\n"
+        "Hi, a friendly reminder that this invoice is past due. Could you let "
+        "us know when to expect payment?"
+    )
+    with tenant_connection(tenant_id) as conn:
+        customer_id = conn.execute(
+            """
+            insert into customers (tenant_id, qbo_id, name, synced_at)
+            values (%s, 'e2e-gmail-sandbox', 'E2E Gmail Sandbox Co', now())
+            returning id
+            """,
+            (tenant_id,),
+        ).fetchone()[0]
+        conn.execute(
+            """
+            insert into contacts (tenant_id, customer_id, email, is_billing)
+            values (%s, %s, %s, true)
+            """,
+            (tenant_id, customer_id, gmail_address),
+        )
+        invoice_id = conn.execute(
+            """
+            insert into invoices (tenant_id, customer_id, qbo_id, number, amount_cents,
+                                   balance_cents, issued_date, due_date, status, synced_at)
+            values (%s, %s, 'e2e-gmail-invoice', %s, 12300, 12300,
+                    current_date - 44, current_date - 14, 'Open', now())
+            returning id
+            """,
+            (tenant_id, customer_id, invoice_number),
+        ).fetchone()[0]
+        case_id = conn.execute(
+            """
+            insert into collection_cases (tenant_id, invoice_id, state, blocker_type,
+                                           blocker_confidence)
+            values (%s, %s, 'AWAITING_APPROVAL', 'forgetfulness', 0.8)
+            returning id
+            """,
+            (tenant_id, invoice_id),
+        ).fetchone()[0]
+        conn.execute(
+            """
+            insert into communications (tenant_id, case_id, direction, draft_body)
+            values (%s, %s, 'outbound', %s)
+            """,
+            (tenant_id, case_id, draft_body),
+        )
+    return case_id
+
+
 def main() -> None:
     if os.environ.get("QBO_ENVIRONMENT") == "production":
         raise SystemExit("Refusing to connect while QBO_ENVIRONMENT=production")
@@ -148,6 +211,10 @@ def main() -> None:
     print(f"+ qbo connected     tenant {tenant_id} realm {realm_id}")
     scopes = connect_gmail(tenant_id)
     print(f"+ gmail connected   tenant {tenant_id} scopes {scopes}")
+    gmail_address = _require("E2E_GMAIL_TEST_ADDRESS")
+    case_id = seed_gmail_case(tenant_id, gmail_address)
+    print(f"+ gmail case seeded tenant {tenant_id} case {case_id}")
+    print(f"E2E_GMAIL_CASE_ID={case_id}")
 
 
 if __name__ == "__main__":

@@ -227,6 +227,46 @@ def test_reconnecting_replaces_the_stored_credential(
     assert tokens["access_token"] == "qbo-access-second"
 
 
+def test_seed_gmail_case_creates_an_awaiting_approval_draft_to_the_billing_contact(
+    dev_tenant: UUID,
+) -> None:
+    from app import connect_sandbox
+
+    case_id = connect_sandbox.seed_gmail_case(dev_tenant, "keptcash.test@gmail.com")
+
+    with admin_connection() as conn:
+        state = conn.execute(
+            "select state from collection_cases where id = %s and tenant_id = %s",
+            (case_id, dev_tenant),
+        ).fetchone()
+        assert state is not None
+        assert state[0] == "AWAITING_APPROVAL"
+
+        draft = conn.execute(
+            """
+            select draft_body, sent_body from communications
+            where case_id = %s and direction = 'outbound'
+            """,
+            (case_id,),
+        ).fetchone()
+        assert draft is not None
+        draft_body, sent_body = draft
+        assert sent_body is None
+        assert "E2E-GMAIL-1" in draft_body
+
+        contact = conn.execute(
+            """
+            select is_billing from contacts c
+            join invoices i on i.customer_id = c.customer_id
+            join collection_cases cc on cc.invoice_id = i.id
+            where cc.id = %s and c.email = %s
+            """,
+            (case_id, "keptcash.test@gmail.com"),
+        ).fetchone()
+        assert contact is not None
+        assert contact[0] is True
+
+
 def test_connection_is_encrypted_at_rest(
     dev_tenant: UUID, monkeypatch: pytest.MonkeyPatch
 ) -> None:

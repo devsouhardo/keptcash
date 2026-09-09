@@ -171,7 +171,13 @@ jobs:
         # specs run here; it is allowed to fail (they then skip loudly).
         run: |
           cd backend && uv run python -m app.seed_dev
-          uv run python -m app.connect_sandbox || echo "::warning::connect-sandbox failed; live QBO/Gmail specs will skip"
+          output=$(uv run python -m app.connect_sandbox 2>&1) && status=0 || status=$?
+          echo "$output"
+          if [ "$status" -ne 0 ]; then
+            echo "::warning::connect-sandbox failed; live QBO/Gmail specs will skip"
+          else
+            echo "$output" | grep '^E2E_GMAIL_CASE_ID=' >> "$GITHUB_ENV" || true
+          fi
         env:
           DATABASE_URL: postgresql://app:app@127.0.0.1:5433/keptcash
           QBO_ENVIRONMENT: sandbox
