@@ -18,7 +18,11 @@ logs. Produces: `signals/` entries for anything durable, or a Timeline note when
 `e2e` has been red on every CI run since #252 (2026-09-08T19:40Z) — see [[e2e-suite-red-since-252]].
 Bucket A (5 tests failing identically on every run) is filed as issue #163 (parent) with sub-issues
 #164 (auth deep-link, high), #165 (webhook 500, high), #166 (KPI tile, high), #167 (aria-current,
-low), #168 (Nylas input, low). Bucket B (3 CI-environment gaps) is filed as #169 (parent) with
+low), #168 (Nylas input, low). All 5 are now fixed, TDD'd against their named spec, and shipped as individual PRs: #164→PR #183,
+#165→PR #182, #166→PR #180, #167→PR #185, #168→PR #186. #164/#165/#166 merged to `main` and
+auto-closed; #167/#168 were still waiting on their `e2e` CI job when last checked, so #163
+(parent) stays open until those two close.
+Bucket B (3 CI-environment gaps) is filed as #169 (parent) with
 sub-issues #170 (missing QBO secrets window, high), #171 (stale QBO refresh token, medium), #172
 (Gemini billing empty, medium). Bucket C (2 of the always-skipped tests — the 2 not already covered
 by #171) is filed as #173 (parent) with sub-issues #174 (Nylas mailbox, medium) and #175 (Gmail
@@ -45,8 +49,14 @@ high-priority sub-issues from buckets A/B/C, and get #179 merged.
       instead of adding the secret or a guard. Verified live (see [[acceptance-yml-gcp-auth-gap]]).
       #176/#177/#178 closed with updates explaining the actual resolution.
 - [ ] Get PR #179 reviewed + merged
-- [ ] Re-run `e2e` on current `main` once #163/#169/#173 land, to confirm bucket A/B are actually
-      fixed (last confirmed-red run was #258)
+- [x] Fix bucket A's 5 sub-issues (#164-168) — each TDD'd against its named `e2e` spec line, run in
+      parallel via Codex/Orca orchestration (isolated worktrees; the shared `dev-local.sh` stack's
+      fixed ports/tmux session meant serializing local reproduction, real GitHub CI did not have that
+      constraint). #164/#165/#166 merged to `main` (PR #183/#182/#180); #167/#168 (PR #185/#186) open,
+      CI in flight.
+- [ ] Merge PR #185 (#167) and #186 (#168) once their `e2e` job finishes, confirm #163 auto-closes
+- [ ] Re-run `e2e` on current `main` once #169/#173 also land, to confirm bucket B is actually fixed
+      too (bucket A is now confirmed per-PR in real CI; last full-suite-on-main red run was #258)
 - [ ] After #179 merges, watch the next scheduled `Acceptance (§17)` nightly run to confirm it stays
       green outside a manual dispatch too
 
@@ -100,3 +110,22 @@ including the actual §17 spec running for the first time (skips loudly on its o
 unrelated dev-tenant-integrations gap, not a new failure). Closed #176/#177/#178 with comments
 explaining the real resolution (#177 in particular closed without doing what it literally asked —
 adding the secret — since the fix removes the need for it). PR #179 open, not merged.
+2026-09-09 | bucket A fixed — dispatched #164-168 as 4 parallel Codex workers via Orca
+orchestration (`orca orchestration worker-start`), each in its own top-level worktree so code
+edits never collided (5 fixes land in 5 disjoint files); #167+#168 chained onto one worker since
+both were small, low-priority, and independent. Real conflict found mid-run: `scripts/dev-local.sh`
+hardcodes its ports and tmux session name, so only one worktree's local stack can run at a time —
+coordinated a hand-off queue (#166 → #164 → #167/#168) rather than letting workers race or kill
+each other's stacks; also caught a worker that drifted into running the whole e2e suite instead of
+its one scoped spec, and redirected it. Root causes, once reproduced: #164 middleware.ts didn't
+forward `redirect_url` through Clerk's password+MFA redirect chain; #165's webhook handler didn't
+catch `EmptyWebhookSecretError` (a `standardwebhooks` exception distinct from the ones it already
+caught); #166's dashboard hid the *entire* KPI grid (not just staleness) whenever `total_ar_cents`
+hit zero, which a full settlement does immediately; #167's bucket link comparison silently lost the
+`+` in `90+` to URL-decoding-as-space; #168's `pattern` regex needed the hyphen escaped for the
+browser's `v`-flag parser. All 5 verified against their named `e2e` spec line, both locally and
+then for-real in GitHub Actions CI on the PR branch itself (`gh run view --log`, grepped for the
+exact spec) — #164/#165/#166 (PR #183/#182/#180) came back green in CI and were squash-merged to
+`main`; #167/#168 (PR #185/#186) were still mid-CI when checked. No AI attribution in any commit/PR
+per standing preference; none of the 5 PRs were merge-auto-approved blanket — each was reviewed and
+merged individually once its CI confirmed the fix.

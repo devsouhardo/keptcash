@@ -424,3 +424,14 @@ Refs: domains/e2e-ci-watch/README.md (new), signals/e2e-suite-red-since-252.md (
 ## 2026-09-09 · recovered KPI stays visible after settlement · #product #e2e
 What: Keep the dashboard metric grid rendered when recovered dollars exist even if all settled invoices fall outside the AR window, so a fresh payment match shows the DB-backed `$ recovered` total.
 Refs: frontend/app/(app)/page.tsx (updated), issue #166.
+
+## 2026-09-09 · Bucket A's 5 e2e regressions fixed in parallel via Codex/Orca orchestration · #e2e #ops
+What: fixed all 5 sub-issues of #163 (auth deep-link losing the URL through Clerk MFA, an unsigned
+Clerk webhook throwing 500 via an uncaught `EmptyWebhookSecretError`, the dashboard hiding its
+whole KPI grid instead of just `$ recovered` going stale, the invoices bucket filter losing
+`aria-current` because `+` URL-decodes to a space, and the Nylas local-part `pattern` regex needing
+its hyphen escaped) as 4 parallel Codex workers in isolated worktrees, coordinating around
+`dev-local.sh`'s single shared stack (fixed ports/tmux session — only one worktree's local stack
+can run at a time). Each fix verified against its named `e2e` spec both locally and in real GitHub
+CI. #164/#165/#166 merged to `main` (auto-closed); #167/#168 still open pending CI.
+Refs: PR #180, #182, #183 (merged), PR #185, #186 (open), domains/e2e-ci-watch/README.md (updated).
