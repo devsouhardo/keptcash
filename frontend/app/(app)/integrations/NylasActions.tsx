@@ -75,7 +75,7 @@ export function NylasActions({ connected }: { connected: boolean }) {
           value={localPart}
           onChange={(event) => setLocalPart(event.target.value)}
           aria-label="Mailbox name"
-          pattern="[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?"
+          pattern="[a-z0-9]([a-z0-9._\-]{0,62}[a-z0-9])?"
           required
           data-testid="nylas-local-part"
         />
