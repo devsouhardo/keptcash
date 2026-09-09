@@ -136,7 +136,13 @@ test.describe("rbac and tenant isolation", () => {
       await expect(page.getByTestId(`payment-row-${payment}`)).toHaveCount(0);
     } finally {
       foreign.cleanup();
-      sql(`delete from tenants where id = '${foreignTenant}'`);
+      // The worker schedules recurring jobs for every tenant it sees, including this one.
+      sql(`delete from jobs where tenant_id = '${foreignTenant}';
+           alter table audit_log disable trigger audit_log_append_only;
+           delete from audit_log where tenant_id = '${foreignTenant}';
+           alter table audit_log enable trigger audit_log_append_only;
+           delete from roles where tenant_id = '${foreignTenant}';
+           delete from tenants where id = '${foreignTenant}'`);
     }
   });
 });

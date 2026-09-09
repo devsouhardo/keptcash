@@ -142,38 +142,34 @@ cd e2e && doppler run -- pnpm exec playwright test tests/approvals.spec.ts   # o
 cd e2e && doppler run -- pnpm exec playwright test tests/acceptance.spec.ts  # §17, ~45 min, real mail
 ```
 
-## Cloud boxes: one isolated stack per agent (crabbox + Daytona)
+## Cloud boxes: one isolated stack per agent (crabbox)
 
 `scripts/dev-local.sh` gives one local stack; parallel agents collide on its
-ports and its one database. `cbx.sh` leases a **fresh Daytona box per agent**
-running the whole stack from `setup.sh` (own Postgres + vectorizer, api, worker,
-web, in-box Chrome), so several loops can verify at once with the laptop idle.
+ports and its one database. `cbx.sh` leases a box running the whole stack from
+`setup.sh` (own Postgres + vectorizer, api, worker, web, in-box Chrome), so a
+loop can verify with the laptop idle. Two providers, chosen in `.crabbox.yaml`:
 
-One-time: `brew install openclaw/tap/crabbox daytonaio/cli/daytona`. crabbox
-authenticates with `DAYTONA_API_KEY` (Doppler `keptcash/dev`, or a machine-local
-`~/.config/crabbox/env` that `cbx.sh` sources; key `crabbox-keptcash`, scoped to
-sandboxes + snapshots). Building the snapshot needs the CLI logged in
-(`daytona login`, browser OAuth):
+| Provider | When | Notes |
+|---|---|---|
+| `ssh` (default) — the tuiber VPS, `lcteam@46.62.232.186` | live specs, anything that needs the internet | Full egress, no exec cap. **One lease per host.** Production Dokploy runs on the same box, so the stack uses ports **3100/8100/5533** (`cbx.sh` passes them; Dokploy owns 3000). Data volume is kept between runs. One-time tools: `ssh tuiber 'bash -s' < devbox/vps-bootstrap.sh`. |
+| `daytona` (`CBX_PROVIDER=daytona`) — snapshot `keptcash-test` | many parallel boxes, seeded/worker specs only | Isolated per lease, but its egress resets TLS to Hetzner/Fastly/AWS hosts (Intuit, Nylas, the deployed site), so live specs skip or fail there. Snapshot: `daytona snapshot create keptcash-test --dockerfile devbox/Dockerfile --context devbox --cpu 4 --memory 8 --disk 10` after `daytona login`; auth via `DAYTONA_API_KEY` (Doppler `keptcash/dev` or `~/.config/crabbox/env`). |
 
-```
-daytona snapshot create keptcash-test --dockerfile devbox/Dockerfile --context devbox \
-  --cpu 4 --memory 8 --disk 10
-```
-
-Every verb runs under `doppler run --` so the secrets named in `.crabbox.yaml`
-`env.allow` are forwarded over SSH (never synced, never in git). The box has no
-gcloud ADC, so the LLM there authenticates with `GEMINI_API_KEY`. `setup.sh`
-seeds the Clerk dev users and replays the sandbox refresh tokens, so the live
-QBO/Gmail specs run on the box too.
+One-time: `brew install openclaw/tap/crabbox` (+ `daytonaio/cli/daytona` for that
+provider). Every verb runs under `doppler run --` so the secrets named in
+`.crabbox.yaml` `env.allow` are forwarded over SSH (never synced, never in git).
+Boxes have no gcloud ADC, so the LLM there authenticates with `GEMINI_API_KEY`.
+`setup.sh` seeds the Clerk dev users and replays the sandbox refresh tokens, so
+the live QBO/Gmail specs run on the box too.
 
 ```
-doppler run -- bash cbx.sh up demo          # lease + setup.sh → STACK READY
-doppler run -- bash cbx.sh e2e demo         # the Playwright suite, on the box
-bash cbx.sh tunnel demo &                   # localhost:3000 / :8000 → the box
-bash cbx.sh pw demo -- open http://localhost:3000   # drive it with playwright-cli
-bash cbx.sh get demo /tmp/shot.png evidence/shot.png
-bash cbx.sh down demo                       # always: Daytona does not auto-stop
+doppler run -- bash cbx.sh up vps            # lease + setup.sh → STACK READY
+doppler run -- bash cbx.sh e2e vps           # the Playwright suite, on the box (WEB_URL/API_URL set for you)
+bash cbx.sh tunnel vps &                     # localhost:3000 / :8000 → the box's stack
+bash cbx.sh pw vps -- open http://localhost:3100   # drive it with playwright-cli
+bash cbx.sh get vps /tmp/shot.png evidence/shot.png
+doppler run -- bash cbx.sh down vps          # always: stops the stack, releases the lease
 ```
 
-`bash setup.sh` also boots the same stack locally (idempotent), so the two
-never drift. Commit before `up`: a clean tree syncs in about a second.
+`bash setup.sh` also boots the same stack locally (idempotent; `WEB_PORT`,
+`API_PORT`, `DB_PORT` override the dev-local ports), so the two never drift.
+Commit before `up`: a clean tree syncs in about a second.

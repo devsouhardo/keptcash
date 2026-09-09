@@ -7,9 +7,11 @@ services:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: app
       POSTGRES_DB: keptcash
-    # Host port 5433 to avoid colliding with a locally installed Postgres (common on macs).
+    # Host port 5433 to avoid colliding with a locally installed Postgres (common on macs);
+    # DB_PORT overrides it where 5433 is taken (setup.sh on a shared box).
+    # Loopback only: on a VPS this would otherwise be a public Postgres with a dev password.
     ports:
-      - "5433:5432"
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
     volumes:
       - dbdata:/var/lib/postgresql/data
     healthcheck:

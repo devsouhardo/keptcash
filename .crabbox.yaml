@@ -1,7 +1,18 @@
-# crabbox: one isolated Daytona box per agent (own Postgres, api, worker, web,
-# in-box browser). Drive it through cbx.sh; see docs/TESTING.md "Cloud boxes".
-provider: daytona
+# crabbox: an isolated box per agent (own Postgres, api, worker, web, in-box
+# browser). Drive it through cbx.sh; see docs/TESTING.md "Cloud boxes".
+#
+# Default provider is the tuiber VPS over static SSH (full egress, no exec cap;
+# ONE lease per host, ports 3100/8100/5533 next to production Dokploy on 3000).
+# `CBX_PROVIDER=daytona bash cbx.sh …` uses the Daytona snapshot instead
+# (isolated, but its egress resets TLS to Hetzner/Fastly/AWS hosts).
+provider: ssh
 target: linux
+static:
+  # The host is deliberately NOT here: crabbox refuses to forward secrets to a
+  # repo-configured destination. Approve it per machine with
+  # `CRABBOX_STATIC_HOST=46.62.232.186` in ~/.config/crabbox/env (cbx.sh sources it).
+  user: lcteam
+  workRoot: /home/lcteam/crabbox   # one workdir per lease under here
 daytona:
   snapshot: keptcash-test          # built from devbox/Dockerfile
   workRoot: /home/daytona/crabbox

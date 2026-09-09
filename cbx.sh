@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# cbx.sh — front door to an isolated Keptcash box on Daytona (via crabbox).
-# Each box runs the full stack from setup.sh, so parallel agents never share a
-# db or a port. Secrets are forwarded from THIS shell (.crabbox.yaml env.allow):
-# run every verb as `doppler run -- bash cbx.sh …`.
+# cbx.sh — front door to an isolated Keptcash box (via crabbox). Each box runs
+# the full stack from setup.sh, so agents never share a db or a port. Secrets
+# are forwarded from THIS shell (.crabbox.yaml env.allow): run every verb as
+# `doppler run -- bash cbx.sh …`.
+#
+# Providers (.crabbox.yaml): default `ssh` = the tuiber VPS (one lease per
+# host, full egress, sits next to production Dokploy so the stack uses ports
+# 3100/8100/5533); `CBX_PROVIDER=daytona` = a fresh Daytona sandbox.
 #
 #   bash cbx.sh up     <name>            # lease a box, run setup.sh → STACK READY
 #   bash cbx.sh e2e    <name> [args]     # run the Playwright suite on the box
@@ -10,13 +14,18 @@
 #   bash cbx.sh tunnel <name> &          # localhost:3000/8000 → the box's stack
 #   bash cbx.sh pw     <name> -- <args>  # playwright-cli IN the box
 #   bash cbx.sh get    <name> <remote> <local>   # pull a screenshot/video off the box
-#   bash cbx.sh down   <name>            # release the box (Daytona has NO auto-stop)
+#   bash cbx.sh down   <name>            # stop the stack + release (no auto-stop anywhere)
 set -euo pipefail
 
-PROVIDER=daytona
-APP_PORT=3000
-TUNNEL_PORTS="3000:localhost:3000 8000:localhost:8000"
+PROVIDER="${CBX_PROVIDER:-ssh}"
 READY_MARKER="STACK READY"
+if [ "$PROVIDER" = ssh ]; then
+  WEB_PORT=3100; API_PORT=8100; DB_PORT=5533   # 3000 is Dokploy's on the VPS
+else
+  WEB_PORT=3000; API_PORT=8000; DB_PORT=5433
+fi
+PORTS="WEB_PORT=$WEB_PORT API_PORT=$API_PORT DB_PORT=$DB_PORT"
+TUNNEL_PORTS="3000:localhost:$WEB_PORT 8000:localhost:$API_PORT"
 # No-doppler fallback only: under `doppler run` the .env template (empty values)
 # must not clobber the real secrets.
 [ -z "${DOPPLER_PROJECT:-}" ] && [ -f .env ] && { set -a; . ./.env; set +a; }
@@ -35,9 +44,9 @@ up)
   if [ -s "$IDFILE" ] && RN "$(cat "$IDFILE")" -- true >/dev/null 2>&1; then
     ID="$(cat "$IDFILE")"; echo "▸ reusing box $ID"
   else
-    echo "▸ leasing box…"
+    echo "▸ leasing box ($PROVIDER)…"
     out="$(crabbox warmup --provider "$PROVIDER" --slug "$NAME" 2>&1)"; echo "$out"
-    ID="$(echo "$out" | grep -oE 'lease[d=] *cbx_[0-9a-f]{6,}' | head -1 | grep -oE 'cbx_[0-9a-f]{6,}')"
+    ID="$(echo "$out" | grep -oE 'leased +[A-Za-z0-9_.-]+' | head -1 | awk '{print $2}')"
     [ -n "$ID" ] || { echo "✗ could not parse lease id"; exit 1; }
     echo "$ID" > "$IDFILE"; echo "  (lease $ID)"
   fi
@@ -45,14 +54,14 @@ up)
   echo "▸ waiting for the box…"
   for _ in $(seq 1 30); do RN "$ID" -- true >/dev/null 2>&1 && break; sleep 3; done
 
-  # setup.sh is backgrounded and polled with --no-sync: a plain `run` re-syncs
-  # the tree and would corrupt the install in flight.
-  echo "▸ starting setup.sh on the box…"
-  R "$ID" -- bash -lc 'unset NODE_OPTIONS; setsid bash setup.sh >/tmp/setup.log 2>&1 </dev/null & echo started' >/dev/null
+  # setup.sh is backgrounded and polled with --no-sync: Daytona caps an exec at
+  # 60s, and a plain `run` re-syncs the tree, which would corrupt the install in flight.
+  echo "▸ starting setup.sh on the box (ports web $WEB_PORT api $API_PORT db $DB_PORT)…"
+  R "$ID" -- bash -lc "unset NODE_OPTIONS; $PORTS setsid bash setup.sh >/tmp/setup.log 2>&1 </dev/null & echo started" >/dev/null
   echo "▸ waiting for ${READY_MARKER} (first run pulls images — a few min)…"
   for _ in $(seq 1 90); do
     RN "$ID" -- bash -lc "grep -q '${READY_MARKER}' /tmp/setup.log" >/dev/null 2>&1 \
-      && { echo "✓ ${READY_MARKER} — app on the box at localhost:${APP_PORT}"; exit 0; }
+      && { echo "✓ ${READY_MARKER} — app on the box at localhost:${WEB_PORT}"; exit 0; }
     RN "$ID" -- bash -lc 'grep -qiE "dockerd failed|services failed|dev server not up" /tmp/setup.log' >/dev/null 2>&1 \
       && { echo "✗ setup failed:"; RN "$ID" -- bash -lc 'tail -15 /tmp/setup.log'; exit 1; }
     sleep 10
@@ -61,7 +70,7 @@ up)
   ;;
 
 e2e)    ID="$(resolve_id)"; shift 2 || true
-        RN "$ID" -- bash -lc "cd e2e && pnpm test $*" ;;
+        RN "$ID" -- bash -lc "cd e2e && WEB_URL=http://localhost:$WEB_PORT API_URL=http://localhost:$API_PORT E2E_DATABASE_URL=postgresql://app:app@localhost:$DB_PORT/keptcash pnpm test $*" ;;
 
 logs)   RN "$(resolve_id)" -- bash -lc 'tail -40 /tmp/setup.log' ;;
 
@@ -70,7 +79,7 @@ tunnel)
   SSH="$(crabbox ssh --provider "$PROVIDER" --id "$ID" --show-secret 2>/dev/null | tail -1)"
   [ -n "$SSH" ] || { echo "✗ no ssh command for $ID"; exit 1; }
   L=""; for p in $TUNNEL_PORTS; do L="$L -L $p"; done
-  echo "▸ tunneling$L  (Ctrl-C to stop) → open http://localhost:${APP_PORT}"
+  echo "▸ tunneling$L  (Ctrl-C to stop) → open http://localhost:3000"
   eval "$SSH -N$L"
   ;;
 
@@ -81,7 +90,10 @@ get)    ID="$(resolve_id)"; REMOTE="${3:?usage: get <name> <remote> <local>}"; L
         RN "$ID" -- bash -lc "base64 -w0 '$REMOTE'" 2>/dev/null | sed -n '/^[A-Za-z0-9+/=]\{16,\}$/p' | base64 -d > "$LOCAL"
         echo "✓ pulled $REMOTE → $LOCAL ($(wc -c < "$LOCAL") bytes)" ;;
 
-down)   ID="$(resolve_id)"; crabbox stop --provider "$PROVIDER" "$ID" 2>&1 | tail -1; rm -f "$IDFILE" ".cbx-${NAME}.sandbox" ;;
+down)   ID="$(resolve_id)"
+        # A static host reaps nothing on release: stop the servers + compose first.
+        [ "$PROVIDER" = ssh ] && RN "$ID" -- bash -lc "$PORTS bash setup.sh down" 2>/dev/null | grep -E "STACK DOWN" || true
+        crabbox stop --provider "$PROVIDER" "$ID" 2>&1 | tail -1; rm -f "$IDFILE" ".cbx-${NAME}.sandbox" ;;
 
 *)      echo "usage: bash cbx.sh {up|e2e|logs|tunnel|pw|get|down} <name>"; exit 1 ;;
 esac

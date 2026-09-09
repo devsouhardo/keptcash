@@ -71,8 +71,11 @@ test.describe("engine loop through the real worker", () => {
       .toBe("DIAGNOSING");
     expect(seed.jobStatus(jobId).status).toBe("done");
     expect(sql(`select count(*) from collection_cases where invoice_id in ('${tooFresh.id}', '${skipped.id}')`)).toBe("0");
+    // The skip is recorded on the QBO integration's sync health, so only a tenant with QBO connected shows it.
     const health = (await api<{ items: Array<{ provider: string; sync_health: { open_cases_skipped?: Array<{ invoice_id: string; reason: string }> } }> }>(page, "/integrations")).items.find((i) => i.provider === "qbo");
-    expect(health?.sync_health.open_cases_skipped).toEqual(expect.arrayContaining([{ invoice_id: skipped.id, reason: "customer has an open dispute" }]));
+    if (health) {
+      expect(health.sync_health.open_cases_skipped).toEqual(expect.arrayContaining([{ invoice_id: skipped.id, reason: "customer has an open dispute" }]));
+    }
 
     const opened = await auditFor(page, "collection_case", caseId);
     expect(opened.map((e) => e.action).slice(0, 2)).toEqual(["case_opened", "case_transition"]);

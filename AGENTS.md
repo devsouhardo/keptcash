@@ -48,7 +48,7 @@ scripts/    dev-local.sh — one-command local stack (mac + linux).
 | The quality gate (what CI runs) | `scripts/checks.sh` |
 | Golden rules as lints (state bypass, audit mutation, float money, `any`) | `scripts/lint-invariants.sh` |
 | Deploy (Dokploy, Dockerfiles, compose, Doppler) | `docs/DEPLOY.md` |
-| Isolated cloud box per agent (crabbox + Daytona) | `cbx.sh`, `docs/TESTING.md` "Cloud boxes" |
+| Isolated box per agent (crabbox: tuiber VPS over SSH, or Daytona) | `cbx.sh`, `docs/TESTING.md` "Cloud boxes" |
 
 ## Conventions
 
