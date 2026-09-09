@@ -5,8 +5,13 @@ export default clerkMiddleware(async (auth, request) => {
     return;
   }
 
+  // Clerk carries this parameter through sign-in and factor-two; without it,
+  // the component falls back to "/" once the MFA challenge completes.
+  const signInUrl = new URL("/sign-in", request.url);
+  signInUrl.searchParams.set("redirect_url", request.nextUrl.href);
+
   await auth.protect({
-    unauthenticatedUrl: new URL("/sign-in", request.url).toString(),
+    unauthenticatedUrl: signInUrl.toString(),
   });
 });
 
