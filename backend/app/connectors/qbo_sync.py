@@ -80,11 +80,36 @@ def _date(value: object) -> date:
         raise QBOSyncError("QBO response contained an invalid date") from exc
 
 
+def _throttle_message(response: httpx.Response) -> str:
+    """Build a self-explanatory 429 message from what Intuit actually sent.
+
+    `sync_health.last_error` (and `services.spec.ts`'s SLA failure) render
+    this verbatim, so folding in Intuit's own fault detail and any
+    `Retry-After` tells a human "sandbox throttle, not a regression" without
+    them needing to dig through worker logs.
+    """
+
+    detail = None
+    try:
+        errors = response.json().get("fault", {}).get("error") or []
+        if errors and isinstance(errors[0], dict):
+            detail = errors[0].get("message")
+    except ValueError:
+        pass
+    message = "QBO API rate limited the sync"
+    if detail:
+        message += f" ({detail})"
+    retry_after = response.headers.get("Retry-After")
+    if retry_after:
+        message += f"; retry after {retry_after}s"
+    return message
+
+
 def _json_response(response: httpx.Response, entity: str) -> list[dict[str, object]]:
     if response.status_code == 429:
         # Let process_one() pass this through retry_or_fail(), whose queue
         # backoff is the single retry policy for all worker jobs.
-        raise QBORateLimitError("QBO API rate limited the sync")
+        raise QBORateLimitError(_throttle_message(response))
     if response.status_code >= 400:
         raise QBOSyncError("QBO API rejected the sync request")
     try:

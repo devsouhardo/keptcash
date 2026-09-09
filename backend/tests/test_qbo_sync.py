@@ -282,6 +282,73 @@ def test_qbo_429_uses_worker_queue_retry_backoff(
     assert "rate limited" in row[2]
 
 
+def test_qbo_429_surfaces_intuit_detail_and_retry_after(
+    qbo_sync_fixture: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A throttled sandbox should read as "sandbox throttle", not a mystery.
+
+    Intuit's fault detail and Retry-After (when sent) fold into last_error so
+    a human seeing a real 429 in sync_health knows immediately what happened,
+    instead of the bare "QBO API rate limited the sync".
+    """
+
+    from app.queue import enqueue
+    from app.worker import process_one
+
+    def rate_limited(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            429,
+            headers={"Retry-After": "60"},
+            json={
+                "fault": {
+                    "error": [
+                        {
+                            "message": "message=ThrottleExceeded; errorCode=003001; statusCode=429",
+                            "detail": "The request limit was reached. Try again later",
+                        }
+                    ]
+                }
+            },
+        )
+
+    tenant_id = qbo_sync_fixture["tenant_id"]
+    monkeypatch.setattr("app.connectors.qbo._http_transport", httpx.MockTransport(rate_limited))
+    with tenant_connection(tenant_id) as conn:
+        job_id = enqueue(conn, "qbo_sync", {}, tenant_id)
+        assert process_one(conn)
+        row = conn.execute(
+            "select last_error from jobs where id = %s",
+            (job_id,),
+        ).fetchone()
+    assert row is not None
+    assert "ThrottleExceeded" in row[0]
+    assert "retry after 60s" in row[0]
+
+
+def test_qbo_429_without_fault_body_or_retry_after_stays_generic(
+    qbo_sync_fixture: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bare 429 (no body, no header) must not raise on missing fields."""
+
+    from app.queue import enqueue
+    from app.worker import process_one
+
+    def rate_limited(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429)
+
+    tenant_id = qbo_sync_fixture["tenant_id"]
+    monkeypatch.setattr("app.connectors.qbo._http_transport", httpx.MockTransport(rate_limited))
+    with tenant_connection(tenant_id) as conn:
+        job_id = enqueue(conn, "qbo_sync", {}, tenant_id)
+        assert process_one(conn)
+        row = conn.execute(
+            "select last_error from jobs where id = %s",
+            (job_id,),
+        ).fetchone()
+    assert row is not None
+    assert row[0] == "QBO API rate limited the sync"
+
+
 def test_qbo_sync_inserts_customers_and_invoices_and_is_idempotent(
     qbo_sync_fixture: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
