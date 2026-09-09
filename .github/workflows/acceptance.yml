@@ -13,7 +13,11 @@
 #   The worker's external services (the product's own loop runs here):
 #     QBO_CLIENT_ID, QBO_CLIENT_SECRET          Intuit app; also used by e2e/helpers/qbo.ts
 #     GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET    Google OAuth client; also used by e2e/helpers/gmail.ts
-#     GCP_SA_KEY                                Vertex AI (Gemini) service-account JSON, as in ci.yml's evals job
+#     GEMINI_API_KEY                            Gemini Developer API key — same one backend/app/ai/llm.py
+#                                                and the pgai vectorizer already use everywhere else (#176:
+#                                                this used to require a separate Vertex AI service-account
+#                                                credential for no functional reason; embeddings only ever
+#                                                speak the Developer API regardless of which the LLM uses)
 #   Sandbox grants minted by a human, ONLY for e2e (gate: both must be set):
 #     E2E_QBO_REFRESH_TOKEN                     refresh token for the sandbox company (e2e/helpers/qbo.ts)
 #     E2E_GMAIL_TEST_REFRESH_TOKEN              refresh token for the test mailbox's own inbox (e2e/helpers/gmail.ts)
@@ -57,10 +61,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - if: env.HAS_SANDBOX_SECRETS == 'true'
-        uses: google-github-actions/auth@v2
-        with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
 
       - if: env.HAS_SANDBOX_SECRETS == 'true'
         name: Start Postgres
@@ -85,8 +85,11 @@ jobs:
           QBO_CLIENT_SECRET: ${{ secrets.QBO_CLIENT_SECRET }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          GOOGLE_CLOUD_PROJECT: ${{ vars.GOOGLE_CLOUD_PROJECT || 'keptcash' }}
-          GOOGLE_CLOUD_LOCATION: ${{ vars.GOOGLE_CLOUD_LOCATION || 'global' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LLM_MODEL_DIAGNOSIS: ${{ secrets.LLM_MODEL_DIAGNOSIS }}
+          LLM_MODEL_CLASSIFY: ${{ secrets.LLM_MODEL_CLASSIFY }}
+          LLM_MODEL_DRAFT: ${{ secrets.LLM_MODEL_DRAFT }}
+          LLM_MODEL_EXTRACT: ${{ secrets.LLM_MODEL_EXTRACT }}
 
       - if: env.HAS_SANDBOX_SECRETS == 'true'
         name: Start web
@@ -129,6 +132,8 @@ jobs:
           E2E_GMAIL_TEST_REFRESH_TOKEN: ${{ secrets.E2E_GMAIL_TEST_REFRESH_TOKEN }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LLM_MODEL_CLASSIFY: ${{ secrets.LLM_MODEL_CLASSIFY }}
           E2E_TOTP_SECRET: ${{ secrets.E2E_TOTP_SECRET }}
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
