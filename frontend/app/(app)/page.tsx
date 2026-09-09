@@ -64,11 +64,11 @@ export default async function DashboardPage() {
   }
 
   // No `invoices synced` flag exists on this payload (see #10's contract), so an
-  // all-zero total AR is the only signal available: it is true both for a tenant
-  // that has never synced and (rarer) one that is fully collected with no credit
-  // sales in the trailing DSO window. Either way there is nothing to chart, so
-  // pointing at Integrations beats drawing a zero-width bar chart.
-  const hasData = metrics !== null && metrics.total_ar_cents > 0;
+  // all-zero total AR is the signal for a tenant that has never synced — unless
+  // recovered dollars exist. A fully collected invoice can be outside the DSO
+  // window and therefore absent from total AR, but its recovered amount is still
+  // the headline KPI and must remain visible after a payment match.
+  const hasData = metrics !== null && (metrics.total_ar_cents > 0 || metrics.recovered_cents > 0);
   const maxBucket = metrics ? Math.max(...BUCKET_LABELS.map((label) => metrics.aging_buckets[label])) : 0;
 
   return (

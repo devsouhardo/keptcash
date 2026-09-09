@@ -420,3 +420,7 @@ a dashboard KPI mismatch, a client-side validation gap), a 2-phase QBO sandbox/s
 3-4 more intermittent failures, and 5 tests (nylas-loop, email-loop, qbo-live, qbo-sync,
 audit-agent) that never execute in any CI workflow at all.
 Refs: domains/e2e-ci-watch/README.md (new), signals/e2e-suite-red-since-252.md (new).
+
+## 2026-09-09 · recovered KPI stays visible after settlement · #product #e2e
+What: Keep the dashboard metric grid rendered when recovered dollars exist even if all settled invoices fall outside the AR window, so a fresh payment match shows the DB-backed `$ recovered` total.
+Refs: frontend/app/(app)/page.tsx (updated), issue #166.
