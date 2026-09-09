@@ -63,9 +63,10 @@ refresh tokens above.
 - [x] #132 — **PR #138 merged** (`d9b9a41`). `classify_v2`: money 30/30, diagnosis 42/42, injection 30/30, baseline regenerated.
 - [x] #133 — **PR #137 merged** (`bc7429e`). `currency` token branch; xfails flipped.
 - [ ] #41 epic — open until #37's live run passes.
-- [ ] Gemini embeddings (PR #153) — `GEMINI_API_KEY` is in Doppler dev + prd; the pgai litellm path
-      reaches Google but the project is on prepay billing with zero credits (429). Open until credits
-      land and `test_vectorizer.py` + `test_live_gemini_embedding` pass live.
+- [ ] #172 — Gemini embeddings (PR #153) — `GEMINI_API_KEY` is in Doppler dev + prd; the pgai
+      litellm path reaches Google but the project is on prepay billing with zero credits (429).
+      Open until credits land and `test_vectorizer.py` + `test_live_gemini_embedding` pass live.
+      Also blocks `e2e/tests/rag.spec.ts:27` in CI — see `domains/e2e-ci-watch`.
 - [x] #140 — **PR #141** (backend) + **PR #142** (UI) merged. Nylas mail provider: tenant Gmail/Outlook via Nylas hosted OAuth, or a Nylas-hosted Agent Account; one `store_inbound` for Gmail and Nylas. Live use needs a Nylas account (`NYLAS_*` in Doppler).
 
 ## Evidence & analysis

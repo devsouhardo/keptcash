@@ -409,3 +409,14 @@ surfaces. Harness: `scripts/lint-invariants.sh` (golden rules as greps) wired in
 Findings for the code: sign-in loses the deep link (lands on `/`); the Doppler `E2E_QBO_REFRESH_TOKEN`
 is stale (Intuit rotated it); the LLM path has no ADC on the Mac mini and Gemini billing is prepay-empty.
 Refs: docs/TESTING.md, domains/foundation-chain/README.md.
+
+## 2026-09-09 · e2e-ci-watch loop created + first run · #ops #e2e
+What: new loop to triage the `e2e` CI job's raw logs (not just the red/green dot) into real
+regressions vs. environment gaps vs. always-skipped tests. First run read the 7 `CI` runs from
+#252 (2026-09-08T19:40Z) through #258 (merge of #161) — `e2e` was red the entire time. Found 5
+tests failing identically on every run regardless of branch (deep-link
+redirect after sign-in, a Clerk webhook returning 500 instead of 4xx, a missing `aria-current`,
+a dashboard KPI mismatch, a client-side validation gap), a 2-phase QBO sandbox/secrets gap behind
+3-4 more intermittent failures, and 5 tests (nylas-loop, email-loop, qbo-live, qbo-sync,
+audit-agent) that never execute in any CI workflow at all.
+Refs: domains/e2e-ci-watch/README.md (new), signals/e2e-suite-red-since-252.md (new).
