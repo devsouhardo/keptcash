@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: bash -n scripts/dev-local.sh
+      - run: bash scripts/lint-invariants.sh
       - run: uv sync
         working-directory: backend
       - run: uv run ruff check .
@@ -108,16 +109,33 @@ jobs:
           node-version: 22
       - name: Start Postgres
         run: docker compose up -d db && timeout 60 bash -c 'until docker compose exec -T db pg_isready -U app -d keptcash; do sleep 1; done'
-      - name: Start api
+      - name: Start api + worker
+        # The WORKER runs too: the suite drives the engine loop through real
+        # jobs (engine-loop, lifecycle) and services.spec asserts it is alive.
         run: |
           cd backend && uv sync
           DATABASE_URL=postgresql://app:app@127.0.0.1:5433/keptcash uv run python -m app.migrate
           DATABASE_URL=postgresql://app:app@127.0.0.1:5433/keptcash uv run uvicorn app.main:app --port 8000 &
+          DATABASE_URL=postgresql://app:app@127.0.0.1:5433/keptcash uv run python -m app.worker &
         env:
+          QBO_ENVIRONMENT: sandbox
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
           CLERK_FRONTEND_API_URL: ${{ secrets.CLERK_FRONTEND_API_URL }}
           CLERK_AUTHORIZED_PARTIES: ${{ secrets.CLERK_AUTHORIZED_PARTIES }}
           APP_ENCRYPTION_KEY: ${{ secrets.APP_ENCRYPTION_KEY }}
+          QBO_CLIENT_ID: ${{ secrets.QBO_CLIENT_ID }}
+          QBO_CLIENT_SECRET: ${{ secrets.QBO_CLIENT_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          NYLAS_API_KEY: ${{ secrets.NYLAS_API_KEY }}
+          NYLAS_CLIENT_ID: ${{ secrets.NYLAS_CLIENT_ID }}
+          NYLAS_API_URI: ${{ secrets.NYLAS_API_URI }}
+          NYLAS_AGENT_DOMAIN: ${{ secrets.NYLAS_AGENT_DOMAIN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LLM_MODEL_DIAGNOSIS: ${{ secrets.LLM_MODEL_DIAGNOSIS }}
+          LLM_MODEL_CLASSIFY: ${{ secrets.LLM_MODEL_CLASSIFY }}
+          LLM_MODEL_DRAFT: ${{ secrets.LLM_MODEL_DRAFT }}
+          LLM_MODEL_EXTRACT: ${{ secrets.LLM_MODEL_EXTRACT }}
       - name: Start web
         run: |
           cd frontend && pnpm install && pnpm build
@@ -131,19 +149,43 @@ jobs:
         run: |
           timeout 60 bash -c 'until curl -sf http://127.0.0.1:8000/healthz; do sleep 1; done'
           timeout 60 bash -c 'until curl -sf http://127.0.0.1:3000; do sleep 1; done'
-      - name: Seed dev data
-        run: cd backend && uv run python -m app.seed_dev
+      - name: Seed dev data + connect the sandboxes
+        # connect-sandbox replays the e2e refresh tokens so the live QBO/Gmail
+        # specs run here; it is allowed to fail (they then skip loudly).
+        run: |
+          cd backend && uv run python -m app.seed_dev
+          uv run python -m app.connect_sandbox || echo "::warning::connect-sandbox failed; live QBO/Gmail specs will skip"
         env:
           DATABASE_URL: postgresql://app:app@127.0.0.1:5433/keptcash
+          QBO_ENVIRONMENT: sandbox
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
           SEED_ADMIN_PASSWORD: ${{ secrets.SEED_ADMIN_PASSWORD }}
+          APP_ENCRYPTION_KEY: ${{ secrets.APP_ENCRYPTION_KEY }}
+          QBO_CLIENT_ID: ${{ secrets.QBO_CLIENT_ID }}
+          QBO_CLIENT_SECRET: ${{ secrets.QBO_CLIENT_SECRET }}
+          E2E_QBO_SANDBOX_REALM_ID: ${{ secrets.E2E_QBO_SANDBOX_REALM_ID }}
+          E2E_QBO_REFRESH_TOKEN: ${{ secrets.E2E_QBO_REFRESH_TOKEN }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          E2E_GMAIL_TEST_ADDRESS: ${{ secrets.E2E_GMAIL_TEST_ADDRESS }}
+          E2E_GMAIL_TEST_REFRESH_TOKEN: ${{ secrets.E2E_GMAIL_TEST_REFRESH_TOKEN }}
       - name: Run e2e
         run: cd e2e && pnpm test
         env:
           QBO_ENVIRONMENT: sandbox
           APP_ENCRYPTION_KEY: ${{ secrets.APP_ENCRYPTION_KEY }}
           E2E_QBO_SANDBOX_REALM_ID: ${{ secrets.E2E_QBO_SANDBOX_REALM_ID }}
+          E2E_QBO_REFRESH_TOKEN: ${{ secrets.E2E_QBO_REFRESH_TOKEN }}
+          QBO_CLIENT_ID: ${{ secrets.QBO_CLIENT_ID }}
+          QBO_CLIENT_SECRET: ${{ secrets.QBO_CLIENT_SECRET }}
           E2E_GMAIL_TEST_ADDRESS: ${{ secrets.E2E_GMAIL_TEST_ADDRESS }}
+          E2E_GMAIL_TEST_REFRESH_TOKEN: ${{ secrets.E2E_GMAIL_TEST_REFRESH_TOKEN }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          NYLAS_API_KEY: ${{ secrets.NYLAS_API_KEY }}
+          NYLAS_API_URI: ${{ secrets.NYLAS_API_URI }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LLM_MODEL_CLASSIFY: ${{ secrets.LLM_MODEL_CLASSIFY }}
           # Required since #47: the session helper enrols this base32 secret on
           # the seeded users via Clerk's Backend API and computes real TOTP
           # codes from it. Without it every authenticated spec fails at login.

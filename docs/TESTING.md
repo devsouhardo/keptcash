@@ -102,7 +102,7 @@ e2e/tests/
 Team decision: e2e runs against **real sandbox accounts** — no fake connector
 implementations. Credentials come from **Doppler** (project `keptcash`;
 `scripts/checks.sh` and `doppler run -- pnpm test` inject them), `.env` as the
-no-doppler fallback, GitHub Actions secrets in CI. Specs that need a service
+no-doppler fallback, Actions secrets synced from Doppler `dev` in CI. Specs that need a service
 name the missing prerequisite in a loud skip; they never silently pass.
 
 | Service | Spec(s) | Needs |

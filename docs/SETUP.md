@@ -40,8 +40,11 @@ doppler setup --no-interactive       # reads doppler.yaml → keptcash/dev
 `scripts/dev-local.sh` and `scripts/checks.sh` detect the setup and run every
 server/test through `doppler run` automatically. No doppler on a machine? A
 local `.env` (from `.env.example`) still works as the fallback — but team
-credential changes happen in Doppler, not in chat messages. CI keeps using
-GitHub Actions secrets (a Doppler service token can replace them later).
+credential changes happen in Doppler, not in chat messages. CI reads the same
+values: Doppler's GitHub integration syncs every secret in `dev` into the
+repo's Actions secrets (Doppler → Integrations → GitHub, sync "Actions:
+ledgercross-team / ai-cash-recovery"). Never set a secret by hand in GitHub;
+add it to `dev` and the sync overwrites GitHub within seconds.
 
 | What | Where | Notes |
 |---|---|---|
