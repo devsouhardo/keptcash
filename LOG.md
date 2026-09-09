@@ -492,3 +492,17 @@ than folded in: #190 (Nylas sandbox org's grant quota exhausted) and #191 (a cle
 reply classified `HUMAN_REVIEW`). Closed #174 and parent #173.
 Refs: PR #188, #189 (merged), issues #173/#174 (closed), #190/#191 (new),
 domains/e2e-ci-watch/README.md (updated).
+
+## 2026-09-09 · #169 closed: bucket-B QBO grant + embeddings PRs verified and merged · #e2e #ops
+What: merged PR #184 (#171) and PR #187 (#172), both predating bucket C so both needed `main`
+merged in and hand-resolved twice each. Verified each against its own real CI run before merging:
+#171's `services.spec.ts:77`/`qbo-live`/`qbo-sync` green (34362661159, after rerunning a job an
+unexplained mid-run cancellation had killed); #172's `rag.spec.ts:27` green in 3 separate runs
+(12.8s/7.3s/12.9s). #172's last run also cascaded a fresh set of QBO-spec failures that looked
+like a regression at first glance — traced to QBO's own sandbox rate limit (first seen hours
+earlier, well before #172's changes existed on that branch), not this PR's diff; filed as #192
+rather than misattributed or left blocking the merge. Closed #171 and parent #169 with comments:
+neither #171's "stale token" nor #172's "billing" framing was the real cause, matching #174/#175's
+own pattern earlier today.
+Refs: PR #184, #187 (merged), issues #169/#171 (closed), #192 (new),
+domains/e2e-ci-watch/README.md (updated).

@@ -37,9 +37,18 @@ Neither needed the fresh OAuth consent the tickets assumed; both were missing wi
 `connect_sandbox.py`/`ci.yml`, same shape as #171's own resolution. Both specs ran for real in
 CI for the first time ever, surfacing two new findings tracked separately (not folded into
 bucket C): #190 (Nylas sandbox org hit its agent-mailbox grant quota) and #191 (a clear
-promise-to-pay reply classified `HUMAN_REVIEW` instead of routed automatically). Next: bucket B
-(#169-172) is still open — #171 is PR #184 (open, conflicting after #174/#175 merged, not yet
-resolved), #172 is PR #187 (open).
+promise-to-pay reply classified `HUMAN_REVIEW` instead of routed automatically). **Bucket B is
+closed out too.** #171 (PR #184) and #172 (PR #187) both merged 2026-09-09; parent #169 closed.
+#171's "stale token" framing was also wrong — the grant was live, CI just hadn't run against a
+recently-pushed secret yet; the real fix was `connect_sandbox.py --check`, a `sandbox-grants` loop
+instrument that reports grant health without waiting for CI to go red. #172's "billing" framing
+was wrong too — the Gemini key worked fine; the real bug was a 1536-vs-3072 embedding-dimension
+mismatch (migration 0015) plus `ci.yml` never starting the `vectorizer` service. All three buckets
+(A, B, C) are now closed. One more new finding, unrelated to either PR: #192 (QBO sandbox
+rate-limited from today's own cumulative live-testing volume — a false-positive-looking cascade of
+`qbo-live`/`qbo-sync`/`services.spec.ts` failures in #172's own merge-verification run, traced back
+to request volume, not code). Next: nothing bucket-shaped is open; #190/#191/#192 are standalone
+follow-ups.
 
 ## Backlog
 - [x] File issues for bucket A (the 5 always-failing tests) — #163 (parent) with sub-issues
@@ -76,14 +85,25 @@ resolved), #172 is PR #187 (open).
       hand). Both PRs opened, verified, and merged 2026-09-09: #174→PR #188, #175→PR #189.
       Parent #173 closed with a comment explaining what was actually wrong (a missing wiring
       step, not OAuth) and cross-linking #190/#191.
+- [x] Fix bucket B's remaining 2 sub-issues (#171, #172) — both PRs (#184, #187) predated bucket
+      C and needed a 2-round merge-conflict resolve against `main` each (round 1: pick up
+      #174/#175's `connect_sandbox.py`/`ci.yml`/doc changes; round 2, #172 only: pick up #171's
+      doc changes after #171 merged first). Verified each PR's own named spec green in its own
+      real CI run before merging: #171 → `services.spec.ts:77`, `qbo-live.spec.ts`,
+      `qbo-sync.spec.ts`; #172 → `rag.spec.ts:27` (12-13s, 3 separate runs). Closed #171 and
+      parent #169 with comments explaining what was actually wrong in each (neither was what its
+      own ticket assumed) and cross-linking #192.
 - [ ] #190 — Nylas sandbox org's agent-mailbox grant quota exhausted; clean up stale grants or
       raise the limit, consider a find-or-create lookup in `connect_nylas()` so repeat CI runs
       stop consuming new grants
 - [ ] #191 — classifier/router sent a clear "we'll pay by Friday" reply to `HUMAN_REVIEW`
       instead of `PROMISE_TO_PAY`; first-ever real signal from `nylas-loop.spec.ts` in CI
-- [ ] Re-run `e2e` on current `main` once #169/#172 also land, to confirm bucket B is actually
-      fixed too (bucket A and C are now confirmed per-PR in real CI; last full-suite-on-main red
-      run was #258)
+- [ ] #192 — QBO sandbox company rate-limited (429) from today's cumulative live-CI testing
+      volume; no code fix, should self-resolve with idle time, consider whether
+      `qbo-live.spec.ts` needs to run less often
+- [ ] Re-run `e2e` on current `main` fresh (not mid-verification) to see the real baseline now
+      that buckets A, B, and C are all closed — every run today was itself part of one PR's
+      verification, none is a clean "just see where main stands" read
 - [ ] Watch the next scheduled `Acceptance (§17)` nightly run to confirm it stays green outside a
       manual dispatch too (PR #179 merged 2026-09-09)
 - [ ] `ci-secrets` (new sibling loop, opened by PR #181/#170) fixed the QBO-secrets-missing bucket-B
@@ -226,3 +246,24 @@ confirmed: QBO/Gmail/case-seed all still succeed despite Nylas's exhausted quota
 #173 with comments explaining what was actually wrong and cross-linking #190/#191. Filed #190
 (Nylas grant quota) and #191 (classification miss) separately rather than folding them into
 bucket C. Cancelled the merge-triggered `push` CI runs on `main` after both merges.
+2026-09-09 | bucket B closed — verified PR #184 (#171) and PR #187 (#172) each against their own
+real CI run before merging. Both predated bucket C, so each needed `main` merged in and its
+conflicts resolved by hand: #184 (`connect_sandbox.py`'s `check_grants()`/`--check` inserted
+alongside `connect_nylas`/`seed_gmail_case`, `LOG.md`/`CLAUDE.md` append-order) and #187
+(`CLAUDE.md`/`LOG.md` append-order twice — once against `main`, once again after #171 landed
+first, since both add a domain name to the same list line). #171's own named specs
+(`services.spec.ts:77`, `qbo-live.spec.ts`, `qbo-sync.spec.ts`) came back green in its own CI run
+(34362661159, after an unexplained mid-run cancellation on the first attempt — rerun via
+`gh run rerun --failed`, no code involved). #172's own target (`rag.spec.ts:27`) came back green
+in 3 separate runs across today (34351222852: 12.8s; 34362913505: 7.3s; 34369156185, its final
+merge-verification run: 12.9s) — the last of those runs also showed a NEW cascade of QBO-related
+failures (`qbo-live`, `qbo-sync`, `services.spec.ts:50/77`, worker reporting
+`qbo_sync is 157s overdue; the worker is not keeping up`) that looked like a regression from #172
+at first glance, but traced back to QBO's own sandbox rate limit — first observed hours earlier
+(run 34349791237, `429 ThrottleExceeded`, well before #172's changes existed on that branch) and
+worsening from the day's own cumulative live-QBO testing volume, not from `rag.spec.ts`'s
+unrelated vectorizer path. Filed #192 rather than block or misattribute the merge. Merged both;
+closed #171 and parent #169 with comments explaining what each ticket got wrong (neither #171's
+"stale token" nor #172's "billing" framing was the real cause) and cross-linking #192. Cancelled
+every merge-triggered `push` CI run on `main` after each merge (including two from an earlier
+docs-only KB commit, on request).
