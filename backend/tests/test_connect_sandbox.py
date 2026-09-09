@@ -64,6 +64,8 @@ def dev_tenant(monkeypatch: pytest.MonkeyPatch) -> Iterator[UUID]:
     monkeypatch.setenv("E2E_QBO_SANDBOX_REALM_ID", "sandbox-realm-123")
     monkeypatch.setenv("E2E_GMAIL_TEST_REFRESH_TOKEN", "gmail-refresh")
     monkeypatch.setenv("E2E_GMAIL_TEST_ADDRESS", "keptcash.test@gmail.com")
+    monkeypatch.setenv("NYLAS_API_KEY", "nylas-key")
+    monkeypatch.setenv("NYLAS_AGENT_DOMAIN", "agents.keptcash.test")
 
     with admin_connection() as conn:
         conn.execute(
@@ -81,6 +83,12 @@ def dev_tenant(monkeypatch: pytest.MonkeyPatch) -> Iterator[UUID]:
 
 def _token_transport(payload: dict[str, object]) -> httpx.MockTransport:
     return httpx.MockTransport(lambda request: httpx.Response(200, json=payload))
+
+
+def _nylas_transport(status: int, data: dict[str, object]) -> httpx.MockTransport:
+    """Nylas wraps every response in `{"request_id", "data": {...}}`."""
+
+    return httpx.MockTransport(lambda request: httpx.Response(status, json={"data": data}))
 
 
 def _stored(tenant_id: UUID, provider: str) -> tuple[str, dict[str, object]]:
@@ -181,6 +189,94 @@ def test_connect_gmail_refuses_a_grant_missing_a_required_scope(
             (dev_tenant,),
         ).fetchone()
     assert row is None, "a grant that cannot send must not be stored as a connection"
+
+
+def test_connect_nylas_stores_the_agent_grant_the_connector_reads_back(
+    dev_tenant: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import connect_sandbox
+
+    monkeypatch.setattr(
+        "app.connectors.nylas._http_transport",
+        _nylas_transport(200, {"id": "grant-abc123", "email": "irrelevant@example.com"}),
+    )
+
+    email = connect_sandbox.connect_nylas(dev_tenant)
+
+    assert email == "keptcash-e2e@agents.keptcash.test"
+    status, tokens = _stored(dev_tenant, "nylas")
+    assert status == "connected"
+    # `nylas_grant()` reads exactly this key; the connector's own send/poll
+    # calls hit `/v3/grants/{grant_id}/...` with it.
+    assert tokens["grant_id"] == "grant-abc123"
+    assert tokens["email"] == "keptcash-e2e@agents.keptcash.test"
+    assert tokens["kind"] == "agent"
+    # services.spec.ts:98 reads sync_health.email straight off the row, exactly
+    # as the OAuth callback (nylas._save_grant) sets it.
+    with admin_connection() as conn:
+        sync_health = conn.execute(
+            "select sync_health from integrations where tenant_id = %s and provider = 'nylas'",
+            (dev_tenant,),
+        ).fetchone()[0]
+    assert sync_health["email"] == "keptcash-e2e@agents.keptcash.test"
+
+
+def test_connect_nylas_honors_a_configured_local_part(
+    dev_tenant: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import connect_sandbox
+
+    monkeypatch.setenv("E2E_NYLAS_LOCAL_PART", "ar-bot")
+    monkeypatch.setattr(
+        "app.connectors.nylas._http_transport",
+        _nylas_transport(200, {"id": "grant-xyz"}),
+    )
+
+    assert connect_sandbox.connect_nylas(dev_tenant) == "ar-bot@agents.keptcash.test"
+
+
+def test_connect_nylas_refuses_a_failed_response(
+    dev_tenant: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed agent-account call must not be swallowed into a silent skip."""
+
+    from app import connect_sandbox
+
+    monkeypatch.setattr(
+        "app.connectors.nylas._http_transport",
+        httpx.MockTransport(
+            lambda request: httpx.Response(
+                422, json={"error": {"message": "domain not verified"}}
+            )
+        ),
+    )
+
+    with pytest.raises(connect_sandbox.SandboxConnectError) as excinfo:
+        connect_sandbox.connect_nylas(dev_tenant)
+
+    assert "domain not verified" in str(excinfo.value)
+    with admin_connection() as conn:
+        row = conn.execute(
+            "select 1 from integrations where tenant_id = %s and provider = 'nylas'",
+            (dev_tenant,),
+        ).fetchone()
+    assert row is None
+
+
+def test_connect_nylas_refuses_a_response_missing_a_grant_id(
+    dev_tenant: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import connect_sandbox
+
+    monkeypatch.setattr(
+        "app.connectors.nylas._http_transport",
+        _nylas_transport(200, {"email": "keptcash-e2e@agents.keptcash.test"}),
+    )
+
+    with pytest.raises(connect_sandbox.SandboxConnectError) as excinfo:
+        connect_sandbox.connect_nylas(dev_tenant)
+
+    assert "omitted an id" in str(excinfo.value)
 
 
 def test_connect_sandbox_names_the_missing_credential(

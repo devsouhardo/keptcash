@@ -1,19 +1,21 @@
-"""Connect the dev tenant's QBO + Gmail integrations from the e2e sandbox tokens.
+"""Connect the dev tenant's QBO + Gmail + Nylas integrations from sandbox creds.
 
 DEVELOPMENT ONLY. The OAuth callbacks in `connectors/qbo.py` and
-`connectors/gmail.py` are the real way a tenant connects, and they need a human
-to click through a consent screen. That is fine once — but `dev-local.sh
-db-reset` drops `integrations`, and every live e2e spec
-(`qbo-sync.spec.ts`, `email-loop.spec.ts`, `acceptance.spec.ts`) then skips
-until a human repeats the round trip. On a fresh machine nothing live has ever
-run at all.
+`connectors/gmail.py`, and the agent-account endpoint in `connectors/nylas.py`,
+are the real way a tenant connects, and OAuth needs a human to click through a
+consent screen. That is fine once — but `dev-local.sh db-reset` drops
+`integrations`, and every live e2e spec (`qbo-sync.spec.ts`, `email-loop.spec.ts`,
+`nylas-loop.spec.ts`, `acceptance.spec.ts`) then skips until a human repeats the
+round trip. On a fresh machine nothing live has ever run at all.
 
 Doppler already holds long-lived refresh tokens for exactly those sandbox
 accounts, minted for the same OAuth clients the callbacks use
 (`E2E_QBO_REFRESH_TOKEN` for the sandbox company, `E2E_GMAIL_TEST_REFRESH_TOKEN`
 for the test mailbox, which `docs/TESTING.md` designates as the tenant mailbox).
 Exchanging those for the stored connection is the same grant the callback would
-persist, minus the browser.
+persist, minus the browser. Nylas's agent-account mailbox needs no OAuth at all
+(`NYLAS_API_KEY` + `NYLAS_AGENT_DOMAIN` are enough), so that one is just the
+same API call the endpoint makes, direct.
 
 Every token shape here comes from the connectors themselves rather than being
 restated: the callback and this script must never drift apart on what a stored
@@ -23,15 +25,17 @@ credential looks like, so this deliberately reuses their private builders.
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
+import httpx
 from psycopg.types.json import Jsonb
 
 from app.audit import audit
-from app.connectors import gmail, qbo
-from app.connectors.oauth import encrypt_tokens
+from app.connectors import gmail, nylas, qbo
+from app.connectors.oauth import OAuthConfigurationError, OAuthRequestError, encrypt_tokens
 from app.seed_dev import DEV_ORGANIZATION_NAME
 from app.tenancy import admin_connection, tenant_connection
 
@@ -68,10 +72,20 @@ def _dev_tenant() -> UUID:
     return rows[0][0]
 
 
-def _store(tenant_id: UUID, provider: str, encrypted: bytes) -> None:
+def _store(
+    tenant_id: UUID,
+    provider: str,
+    encrypted: bytes,
+    *,
+    extra_health: Mapping[str, Any] | None = None,
+) -> None:
     """Upsert the connection exactly as the OAuth callback does, and audit it."""
 
-    health = {"last_connect_at": datetime.now(UTC).isoformat(), "last_error": None}
+    health: dict[str, Any] = {
+        "last_connect_at": datetime.now(UTC).isoformat(),
+        "last_error": None,
+        **(extra_health or {}),
+    }
     with tenant_connection(tenant_id) as conn:
         previous = conn.execute(
             "select id, status from integrations "
@@ -137,6 +151,43 @@ def connect_gmail(tenant_id: UUID) -> str:
     tokens = gmail._tokens_to_store(payload, previous={"refresh_token": refresh_token})
     _store(tenant_id, "gmail", encrypt_tokens(tokens))
     return str(payload.get("scope", ""))
+
+
+def connect_nylas(tenant_id: UUID) -> str:
+    """Create the sandbox's Nylas-hosted agent mailbox. Returns the email connected."""
+
+    local_part = os.environ.get("E2E_NYLAS_LOCAL_PART", "keptcash-e2e")
+    email = f"{local_part}@{nylas._agent_domain()}"
+    try:
+        with nylas._client(timeout=60.0) as client:
+            data = nylas._data(
+                client.post(
+                    "/v3/connect/custom",
+                    json={
+                        "provider": "nylas",
+                        "name": "Accounts receivable",
+                        "settings": {"email": email},
+                    },
+                ),
+                "agent account creation",
+            )
+    except (OAuthConfigurationError, OAuthRequestError, httpx.HTTPError) as exc:
+        raise SandboxConnectError(f"Nylas agent account creation failed: {exc}") from exc
+
+    grant_id = data.get("id") or data.get("grant_id")
+    if not isinstance(grant_id, str):
+        raise SandboxConnectError("Nylas agent account response omitted an id")
+    grant = {"grant_id": grant_id, "email": email, "kind": "agent", "provider": "nylas"}
+    # services.spec.ts:98 reads sync_health.email straight off the row, exactly
+    # as the OAuth callback (`nylas._save_grant`) sets it — this script must not
+    # drift from that shape (see module docstring).
+    _store(
+        tenant_id,
+        "nylas",
+        encrypt_tokens(grant),
+        extra_health={"kind": "agent", "email": email, "mail_provider": "nylas"},
+    )
+    return email
 
 
 def seed_gmail_case(tenant_id: UUID, gmail_address: str) -> UUID:
@@ -215,6 +266,11 @@ def main() -> None:
     case_id = seed_gmail_case(tenant_id, gmail_address)
     print(f"+ gmail case seeded tenant {tenant_id} case {case_id}")
     print(f"E2E_GMAIL_CASE_ID={case_id}")
+    # Ordered last: an org-wide Nylas grant-quota failure here (seen live on
+    # this branch — see PR #188) must not also block the QBO/Gmail specs,
+    # which don't depend on Nylas at all.
+    email = connect_nylas(tenant_id)
+    print(f"+ nylas connected   tenant {tenant_id} email {email}")
 
 
 if __name__ == "__main__":

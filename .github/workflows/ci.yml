@@ -167,17 +167,19 @@ jobs:
           timeout 60 bash -c 'until curl -sf http://127.0.0.1:8000/healthz; do sleep 1; done'
           timeout 60 bash -c 'until curl -sf http://127.0.0.1:3000; do sleep 1; done'
       - name: Seed dev data + connect the sandboxes
-        # connect-sandbox replays the e2e refresh tokens so the live QBO/Gmail
-        # specs run here; it is allowed to fail (they then skip loudly).
+        # connect-sandbox replays the e2e refresh tokens (and creates the Nylas
+        # agent mailbox) so the live QBO/Gmail/Nylas specs run here; it is
+        # allowed to fail (they then skip loudly). QBO/Gmail (+ the Gmail case
+        # seed) run before Nylas, so a Nylas-only failure (e.g. its sandbox
+        # org's grant quota) never discards an already-successful Gmail
+        # connection/seed — capture E2E_GMAIL_CASE_ID from the output
+        # regardless of the script's overall exit status.
         run: |
           cd backend && uv run python -m app.seed_dev
           output=$(uv run python -m app.connect_sandbox 2>&1) && status=0 || status=$?
           echo "$output"
-          if [ "$status" -ne 0 ]; then
-            echo "::warning::connect-sandbox failed; live QBO/Gmail specs will skip"
-          else
-            echo "$output" | grep '^E2E_GMAIL_CASE_ID=' >> "$GITHUB_ENV" || true
-          fi
+          echo "$output" | grep '^E2E_GMAIL_CASE_ID=' >> "$GITHUB_ENV" || true
+          [ "$status" -eq 0 ] || echo "::warning::connect-sandbox failed; live QBO/Gmail/Nylas specs will skip"
         env:
           DATABASE_URL: postgresql://app:app@127.0.0.1:5433/keptcash
           QBO_ENVIRONMENT: sandbox
@@ -192,6 +194,8 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           E2E_GMAIL_TEST_ADDRESS: ${{ secrets.E2E_GMAIL_TEST_ADDRESS }}
           E2E_GMAIL_TEST_REFRESH_TOKEN: ${{ secrets.E2E_GMAIL_TEST_REFRESH_TOKEN }}
+          NYLAS_API_KEY: ${{ secrets.NYLAS_API_KEY }}
+          NYLAS_AGENT_DOMAIN: ${{ secrets.NYLAS_AGENT_DOMAIN }}
       - name: Run e2e
         run: cd e2e && pnpm test
         env:
