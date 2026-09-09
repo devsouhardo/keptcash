@@ -435,3 +435,7 @@ its hyphen escaped) as 4 parallel Codex workers in isolated worktrees, coordinat
 can run at a time). Each fix verified against its named `e2e` spec both locally and in real GitHub
 CI. #164/#165/#166 merged to `main` (auto-closed); #167/#168 still open pending CI.
 Refs: PR #180, #182, #183 (merged), PR #185, #186 (open), domains/e2e-ci-watch/README.md (updated).
+
+## 2026-09-09 · ci-secrets loop created + first run · #ops
+What: new loop owning the Doppler->GH Actions->runner credential path; first run confirmed issue #170's QBO secrets were absent (not rotated) until a bulk re-push at 02:55Z, and shipped a fail-fast preflight step in ci.yml's e2e job.
+Refs: domains/ci-secrets/README.md (new), .github/workflows/ci.yml, issue #170.

@@ -98,6 +98,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Preflight — required secrets present
+        env:
+          QBO_CLIENT_ID: ${{ secrets.QBO_CLIENT_ID }}
+          QBO_CLIENT_SECRET: ${{ secrets.QBO_CLIENT_SECRET }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          APP_ENCRYPTION_KEY: ${{ secrets.APP_ENCRYPTION_KEY }}
+          SEED_ADMIN_PASSWORD: ${{ secrets.SEED_ADMIN_PASSWORD }}
+          E2E_QBO_SANDBOX_REALM_ID: ${{ secrets.E2E_QBO_SANDBOX_REALM_ID }}
+          E2E_QBO_REFRESH_TOKEN: ${{ secrets.E2E_QBO_REFRESH_TOKEN }}
+        # Issue #170: these went absent for ~7.5h and surfaced as 4 unrelated red
+        # tests. One loud step beats four confusing ones.
+        run: |
+          missing=$(for k in QBO_CLIENT_ID QBO_CLIENT_SECRET CLERK_SECRET_KEY \
+            NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY APP_ENCRYPTION_KEY SEED_ADMIN_PASSWORD \
+            E2E_QBO_SANDBOX_REALM_ID E2E_QBO_REFRESH_TOKEN; do
+              [ -n "${!k}" ] || echo "$k"
+            done)
+          [ -z "$missing" ] || { echo "::error::GH Actions secrets empty or absent: $(echo $missing | tr '\n' ' ')— re-sync from Doppler project keptcash"; exit 1; }
       - uses: astral-sh/setup-uv@v5
       - uses: pnpm/action-setup@v4
         with:
