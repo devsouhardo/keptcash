@@ -82,10 +82,14 @@ test.describe("invoices", () => {
       await expect(row).toContainText(`${mine!.days_overdue} days overdue`);
     }
 
-    // Settled and not-yet-due invoices sit in no bucket at all.
-    const all = await api<InvoicesResponse>(page, "/invoices?limit=100");
-    expect(all.items.find((i) => i.id === inv.settled.id)?.bucket).toBeNull();
-    expect(all.items.find((i) => i.id === inv.notDue.id)?.bucket).toBeNull();
+    // Settled and not-yet-due invoices sit in no bucket at all. Checked by id
+    // (not a list page): the dev tenant accumulates real synced invoices over
+    // a long-running suite, and `notDue`'s due date always sorts last in
+    // `/invoices`'s `due_date asc` order — a `limit`-bounded page is not a
+    // reliable place to find it once the tenant has ~100+ other invoices
+    // (issue #193).
+    expect((await api<InvoiceDetail>(page, `/invoices/${inv.settled.id}`)).bucket).toBeNull();
+    expect((await api<InvoiceDetail>(page, `/invoices/${inv.notDue.id}`)).bucket).toBeNull();
 
     await page.getByTestId("bucket-filter-all").click();
     await page.waitForURL(/\/invoices$/);
