@@ -10,6 +10,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 import psycopg
 from fastapi import APIRouter, HTTPException, Request, Response
+from standardwebhooks.webhooks import EmptyWebhookSecretError
 from svix.webhooks import Webhook, WebhookVerificationError
 
 from .audit import audit
@@ -378,11 +379,11 @@ def _handle_event(payload: Mapping[str, object], event_id: str) -> None:
 async def clerk_webhook(request: Request) -> Response:
     secret = os.environ.get("CLERK_WEBHOOK_SECRET")
     if not secret:
-        raise HTTPException(status_code=500, detail="CLERK_WEBHOOK_SECRET is not configured")
+        raise HTTPException(status_code=401, detail="Invalid webhook signature")
     body = await request.body()
     try:
         Webhook(secret).verify(body, dict(request.headers))
-    except (WebhookVerificationError, ValueError) as exc:
+    except (EmptyWebhookSecretError, WebhookVerificationError, ValueError) as exc:
         raise HTTPException(status_code=401, detail="Invalid webhook signature") from exc
 
     try:

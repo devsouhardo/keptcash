@@ -172,6 +172,26 @@ def test_bad_svix_signature_returns_401(clerk_mirrors: dict[str, object]) -> Non
     assert response.status_code == 401
 
 
+def test_unsigned_webhook_without_secret_returns_401(
+    clerk_mirrors: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CLERK_WEBHOOK_SECRET")
+
+    response = TestClient(app).post("/webhooks/clerk", json={"type": "user.created"})
+
+    assert response.status_code == 401
+
+
+def test_malformed_webhook_secret_returns_401(
+    clerk_mirrors: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLERK_WEBHOOK_SECRET", "whsec_")
+
+    response = TestClient(app).post("/webhooks/clerk", json={"type": "user.created"})
+
+    assert response.status_code == 401
+
+
 def test_membership_with_clerk_builtin_member_role_mirrors_staff(
     clerk_mirrors: dict[str, object],
 ) -> None:
