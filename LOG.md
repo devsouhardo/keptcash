@@ -452,3 +452,17 @@ per merge. Deleted the 6 now-merged remote branches (cross-checked against GitHu
 state, not git ancestry, since squash merges break `--merged` detection).
 Refs: PR #185, #186, #181 (all merged), issue #163 (closed), domains/e2e-ci-watch/README.md
 (updated).
+
+## 2026-09-09 · #173 closed: bucket-C Nylas + Gmail e2e specs wired, not re-consented · #e2e #ops
+What: #174 (Nylas) and #175 (Gmail), dispatched as 2 parallel Sonnet-high-effort Orca workers, both
+turned out to need wiring, not the fresh OAuth consent the tickets assumed — same shape as #171.
+Merged PR #189 (#175: seeds the case `email-loop.spec.ts` needs, exports its id via `$GITHUB_ENV`)
+and PR #188 (#174: `connect_nylas()` using the connector's existing no-OAuth hosted-mailbox path),
+resolving their expected file-level conflict by hand after #175 landed first, plus a real bug found
+live (`sync_health.email` missing, breaking `services.spec.ts:98`) and a real ordering fix (Nylas
+now connects last, so its own quota exhaustion can't discard an already-working Gmail path). Both
+specs ran for real in CI for the first time ever, surfacing 2 new findings filed separately rather
+than folded in: #190 (Nylas sandbox org's grant quota exhausted) and #191 (a clear promise-to-pay
+reply classified `HUMAN_REVIEW`). Closed #174 and parent #173.
+Refs: PR #188, #189 (merged), issues #173/#174 (closed), #190/#191 (new),
+domains/e2e-ci-watch/README.md (updated).

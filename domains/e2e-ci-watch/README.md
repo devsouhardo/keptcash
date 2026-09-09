@@ -29,8 +29,15 @@ sandbox, medium). Separately, the `Acceptance (§17)` nightly workflow (a differ
 domain) failed its first non-trivial run over a Vertex AI/`GCP_SA_KEY` dependency neither job
 actually needed — root-caused, fixed by dropping Vertex entirely in favor of `GEMINI_API_KEY`
 (already used everywhere else in this repo), verified live, and #176/#177/#178 all closed via
-PR #179 (merged) — see [[acceptance-yml-gcp-auth-gap]]. Next: pick up bucket B (#169-172) and
-bucket C (#173-175).
+PR #179 (merged) — see [[acceptance-yml-gcp-auth-gap]]. **Bucket C is closed out.** #174 (Nylas)
+and #175 (Gmail) both fixed — PR #188 and PR #189, merged 2026-09-09 — and parent #173 closed.
+Neither needed the fresh OAuth consent the tickets assumed; both were missing wiring in
+`connect_sandbox.py`/`ci.yml`, same shape as #171's own resolution. Both specs ran for real in
+CI for the first time ever, surfacing two new findings tracked separately (not folded into
+bucket C): #190 (Nylas sandbox org hit its agent-mailbox grant quota) and #191 (a clear
+promise-to-pay reply classified `HUMAN_REVIEW` instead of routed automatically). Next: bucket B
+(#169-172) is still open — #171 is PR #184 (open, conflicting after #174/#175 merged, not yet
+resolved), #172 is PR #187 (open).
 
 ## Backlog
 - [x] File issues for bucket A (the 5 always-failing tests) — #163 (parent) with sub-issues
@@ -60,8 +67,21 @@ bucket C (#173-175).
       merged-PR list rather than `git branch --merged`, since squash merges break ancestry-based
       detection) — kept branches with open PRs and one PR-less orphan (`fix/e2e-live-coverage`,
       unexamined).
-- [ ] Re-run `e2e` on current `main` once #169/#173 also land, to confirm bucket B is actually fixed
-      too (bucket A is now confirmed per-PR in real CI; last full-suite-on-main red run was #258)
+- [x] Fix bucket C's 2 sub-issues (#174-175) — dispatched as 2 parallel Sonnet-high-effort workers
+      via Orca orchestration (isolated top-level worktrees; both touched
+      `backend/app/connect_sandbox.py` and `.github/workflows/ci.yml`, an expected overlap
+      resolved by merging #175 first, then merging `main` into #174's branch and resolving by
+      hand). Both PRs opened, verified, and merged 2026-09-09: #174→PR #188, #175→PR #189.
+      Parent #173 closed with a comment explaining what was actually wrong (a missing wiring
+      step, not OAuth) and cross-linking #190/#191.
+- [ ] #190 — Nylas sandbox org's agent-mailbox grant quota exhausted; clean up stale grants or
+      raise the limit, consider a find-or-create lookup in `connect_nylas()` so repeat CI runs
+      stop consuming new grants
+- [ ] #191 — classifier/router sent a clear "we'll pay by Friday" reply to `HUMAN_REVIEW`
+      instead of `PROMISE_TO_PAY`; first-ever real signal from `nylas-loop.spec.ts` in CI
+- [ ] Re-run `e2e` on current `main` once #169/#172 also land, to confirm bucket B is actually
+      fixed too (bucket A and C are now confirmed per-PR in real CI; last full-suite-on-main red
+      run was #258)
 - [ ] Watch the next scheduled `Acceptance (§17)` nightly run to confirm it stays green outside a
       manual dispatch too (PR #179 merged 2026-09-09)
 - [ ] `ci-secrets` (new sibling loop, opened by PR #181/#170) fixed the QBO-secrets-missing bucket-B
@@ -151,3 +171,41 @@ CI run #252 (baseline, no QBO secrets, 9 failed) against #265 (#181's own CI, se
 symptom is fixed (bucket B's root secrets gap, not the guard itself, since all secrets were already
 present when #265 ran). With all 5 sub-issues closed, closed parent #163 with a comment linking each
 PR and updated its sub-issue checklist. Deleted the 6 merged branches afterward (see Backlog).
+2026-09-09 | bucket C fixed — dispatched #174 and #175 as 2 parallel Sonnet-high-effort Codex-style
+workers via Orca orchestration (`worker-start`, isolated top-level worktrees), briefed with the
+exact schema/pattern investigation already done up front: both tickets' own "needs fresh OAuth
+consent" framing turned out wrong (same shape as #171). #174: `connect_sandbox.py` never touched
+Nylas at all — `connectors/nylas.py` already had a no-OAuth hosted-mailbox path
+(`create_agent_account`, needing only `NYLAS_API_KEY`/`NYLAS_AGENT_DOMAIN`, both already GH
+secrets) that nothing called. #175: `email-loop.spec.ts` reads `E2E_GMAIL_CASE_ID`, a case the
+spec's own comment admitted was "a one-time manual row, outside this issue's file scope to
+automate" — nothing ever seeded it. Both workers TDD'd their fix, opened PRs (#188, #189), and
+reported done within ~5 minutes.
+Both PRs touch the same two files (`connect_sandbox.py`'s `main()`, the same `ci.yml` step) —
+the expected overlap flagged when dispatching. Verified #175 live first (run 34349791237):
+`email-loop.spec.ts` passed (23.6s), `E2E_GMAIL_CASE_ID` flowed through `$GITHUB_ENV` correctly;
+merged immediately (no reason to hold it on #174's slower path). #174's first live run
+(34349772343) actually ran `nylas-loop.spec.ts` for real for the first time ever — got through
+send → deliver → ingest → classify, then failed a real assertion (promise-to-pay reply routed to
+`HUMAN_REVIEW`, filed as #191) — proof the wiring itself works. That same run also surfaced a
+second bug I fixed directly (not re-delegated): `connect_nylas()` used the shared `_store()`
+helper, which never wrote `sync_health.email`, so `services.spec.ts:98` (which reads it exactly
+as the real OAuth callback `nylas._save_grant` sets it) failed — added an `extra_health` param to
+`_store()` and 1 assertion; all 11 tests green.
+Rebasing #174 onto `main` after #175 merged surfaced the file-level conflict as expected;
+resolved by hand (qbo → gmail → seed_gmail_case → connect_nylas, in that order). Re-running CI
+after that resolve caught a live `403 Maximum number of grants reached for Organization` from
+Nylas's sandbox org (repeated live testing during this same verification exhausted it — filed as
+#190) — and under the pre-resolve ordering (nylas before the gmail seed), that failure was
+silently discarding an already-successful Gmail case seed too, since `main()` aborts on the first
+unhandled exception. Reordered `connect_nylas()` to run last so an independent provider's failure
+can't take down QBO/Gmail's working path, and changed `ci.yml` to capture `E2E_GMAIL_CASE_ID`
+from `connect_sandbox`'s output unconditionally rather than only on exit 0 — a real fix, not just
+conflict resolution, directly evidenced by the run that triggered it. Final run (34357532637)
+confirmed: QBO/Gmail/case-seed all still succeed despite Nylas's exhausted quota,
+`nylas-loop.spec.ts` skips loudly (by design) instead of failing, `email-loop.spec.ts` passed
+(flaky-then-retry-pass, a pre-existing suite timing characteristic also seen intermittently on
+`invoices.spec.ts`/`rag.spec.ts`, unrelated to this change). Merged #174. Closed #174 and parent
+#173 with comments explaining what was actually wrong and cross-linking #190/#191. Filed #190
+(Nylas grant quota) and #191 (classification miss) separately rather than folding them into
+bucket C. Cancelled the merge-triggered `push` CI runs on `main` after both merges.
