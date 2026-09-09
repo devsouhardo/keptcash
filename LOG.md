@@ -452,6 +452,15 @@ per merge. Deleted the 6 now-merged remote branches (cross-checked against GitHu
 state, not git ancestry, since squash merges break `--merged` detection).
 Refs: PR #185, #186, #181 (all merged), issue #163 (closed), domains/e2e-ci-watch/README.md
 (updated).
+## 2026-09-09 · sandbox-grants loop created + first run · #ops #e2e #integrations
+What: new loop owning whether the e2e dev tenant's live OAuth grants are still honoured by the
+provider — distinct from `ci-secrets` (does the value reach the runner) and `e2e-ci-watch` (what
+did the logs say). First run probed both grants for real and disproved issue #171: the QBO grant
+is live with ~100 days left and Intuit did not rotate it, and #171's failing run predates the
+GH secret push that fixed it. Shipped `python -m app.connect_sandbox --check` as the loop's
+instrument — exchanges each refresh token, prints days remaining, no DB, non-zero on a dead grant.
+Refs: domains/sandbox-grants/README.md (new), backend/app/connect_sandbox.py,
+backend/tests/test_check_grants.py (new), docs/TESTING.md, issue #171.
 
 ## 2026-09-09 · #173 closed: bucket-C Nylas + Gmail e2e specs wired, not re-consented · #e2e #ops
 What: #174 (Nylas) and #175 (Gmail), dispatched as 2 parallel Sonnet-high-effort Orca workers, both

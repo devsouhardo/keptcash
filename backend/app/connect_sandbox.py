@@ -25,6 +25,7 @@ credential looks like, so this deliberately reuses their private builders.
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
@@ -153,6 +154,54 @@ def connect_gmail(tenant_id: UUID) -> str:
     return str(payload.get("scope", ""))
 
 
+def _probe_qbo() -> str:
+    payload = qbo._request_tokens(
+        {"grant_type": "refresh_token", "refresh_token": _require("E2E_QBO_REFRESH_TOKEN")},
+        "refresh",
+    )
+    # Intuit is the only one of the two that says how long the grant has left,
+    # in seconds. That number is what the sandbox-grants loop watches.
+    days = int(payload.get("x_refresh_token_expires_in", 0)) // 86_400
+    return f"grant live, {days} days left"
+
+
+def _probe_gmail() -> str:
+    payload = gmail._request_tokens(
+        {
+            "grant_type": "refresh_token",
+            "refresh_token": _require("E2E_GMAIL_TEST_REFRESH_TOKEN"),
+        },
+        "refresh",
+    )
+    absent = gmail.missing_scopes(payload)
+    if absent:
+        raise SandboxConnectError(f"missing scope(s): {', '.join(absent)}")
+    # Google reports no expiry for a refresh token, only for the access token it
+    # just minted, so a clean exchange with the full scope set is the whole answer.
+    return "grant live, scopes complete"
+
+
+def check_grants() -> int:
+    """Report each sandbox grant's health without touching the database.
+
+    The failure issue #171 was filed for is silent: a refresh token sits in
+    Doppler and in the GH secret long after the provider stops honouring it, and
+    the first anyone hears of it is a red `services.spec.ts` plus two live specs
+    that quietly self-skip. Asking the provider is the only way to know, so this
+    exchanges each token and reports every provider even when an earlier one is
+    already dead. Returns a process exit code.
+    """
+
+    failures = 0
+    for provider, probe in (("qbo", _probe_qbo), ("gmail", _probe_gmail)):
+        try:
+            print(f"+ {provider:6} {probe()}")
+        except Exception as exc:  # noqa: BLE001 - one dead grant must not hide the rest
+            failures += 1
+            print(f"! {provider:6} grant DEAD — {exc}")
+    return 1 if failures else 0
+
+
 def connect_nylas(tenant_id: UUID) -> str:
     """Create the sandbox's Nylas-hosted agent mailbox. Returns the email connected."""
 
@@ -256,6 +305,9 @@ def seed_gmail_case(tenant_id: UUID, gmail_address: str) -> UUID:
 def main() -> None:
     if os.environ.get("QBO_ENVIRONMENT") == "production":
         raise SystemExit("Refusing to connect while QBO_ENVIRONMENT=production")
+
+    if "--check" in sys.argv[1:]:
+        raise SystemExit(check_grants())
 
     tenant_id = _dev_tenant()
     realm_id = connect_qbo(tenant_id)

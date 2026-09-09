@@ -134,6 +134,20 @@ credential the callback would persist. Dev only: it refuses a production
 hosted mailbox is created once per tenant from Integrations (hosted grants are
 capped per Nylas application).
 
+Those refresh tokens are grants, and grants expire — an Intuit one lasts ~100
+days. When it lapses nothing warns you: `connect-sandbox` fails, the CI step
+downgrades that to a `::warning::`, and the live QBO specs go back to skipping.
+To ask each provider how much life its grant has left, without a database or a
+seeded tenant:
+
+```
+doppler run -- uv run python -m app.connect_sandbox --check   # from backend/
+```
+
+It prints days remaining per provider and exits non-zero if any grant is
+refused. Re-minting one is a human OAuth round trip (issue #171 has the QBO
+recipe); `domains/sandbox-grants/README.md` is the loop that watches this.
+
 ### Running
 
 ```
