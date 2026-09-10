@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import re
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -45,6 +46,64 @@ CLASSIFICATION_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
+_WEEKDAYS = {
+    "monday": 0,
+    "tuesday": 1,
+    "wednesday": 2,
+    "thursday": 3,
+    "friday": 4,
+    "saturday": 5,
+    "sunday": 6,
+}
+_RELATIVE_PROMISE_DATE = re.compile(
+    r"\b(?:(?:by|on)\s+(?:the\s+|next\s+)?|next\s+)"
+    r"(?P<weekday>monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b",
+    re.IGNORECASE,
+)
+
+
+def _relative_promise_date(reply_body: str, received_at: datetime) -> str | None:
+    """Resolve one explicit weekday deadline relative to the received date.
+
+    This is deliberately deterministic: the customer supplied the weekday and
+    the communication row supplies the reference date. It does not infer a
+    missing date from the invoice or ask the model to invent one.
+    """
+
+    match = _RELATIVE_PROMISE_DATE.search(reply_body)
+    if match is None:
+        return None
+
+    received_date = received_at.astimezone(UTC).date()
+    target_weekday = _WEEKDAYS[match["weekday"].lower()]
+    days_ahead = (target_weekday - received_date.weekday()) % 7
+    # A promise dated today is not actionable as a future promise. Treat a
+    # same-day weekday as the next occurrence; record_promise validates it
+    # against its own current UTC date before persisting it.
+    if days_ahead == 0:
+        days_ahead = 7
+    return (received_date + timedelta(days=days_ahead)).isoformat()
+
+
+def _complete_promise_extraction(
+    reply_body: str, received_at: datetime, extracted: dict[str, object]
+) -> dict[str, object]:
+    """Fill only a missing/non-ISO promise date from explicit weekday text."""
+
+    raw_date = extracted.get("promised_date")
+    if isinstance(raw_date, str):
+        try:
+            date.fromisoformat(raw_date)
+        except ValueError:
+            pass
+        else:
+            return extracted
+
+    relative_date = _relative_promise_date(reply_body, received_at)
+    if relative_date is None:
+        return extracted
+    return {**extracted, "promised_date": relative_date}
+
 
 def classify_reply(conn: psycopg.Connection[Any], job: Job) -> None:
     """Classify one stored inbound communication without applying the label."""
@@ -54,7 +113,7 @@ def classify_reply(conn: psycopg.Connection[Any], job: Job) -> None:
     communication_id = UUID(str(job.payload["communication_id"]))
     row = conn.execute(
         """
-        select sent_body, classification
+        select sent_body, classification, occurred_at
         from communications
         where id = %s and case_id = %s and direction = 'inbound'
         """,
@@ -62,12 +121,13 @@ def classify_reply(conn: psycopg.Connection[Any], job: Job) -> None:
     ).fetchone()
     if row is None:
         raise LookupError(f"inbound communication {communication_id} not found")
-    reply_body, existing_classification = row
+    reply_body, existing_classification, received_at = row
     if existing_classification is not None:
         return
     if reply_body is None:
         reply_body = ""
     assert isinstance(reply_body, str)
+    assert isinstance(received_at, datetime)
 
     started = datetime.now(UTC)
     prompt = load_prompt("classify_v2")
@@ -111,6 +171,8 @@ def classify_reply(conn: psycopg.Connection[Any], job: Job) -> None:
         label = str(output["label"])
         confidence = float(output["confidence"])
         extracted = dict(output["extracted"])
+        if label == "PAYMENT_SCHEDULED":
+            extracted = _complete_promise_extraction(reply_body, received_at, extracted)
 
     external_result = {
         "communication_id": str(communication_id),

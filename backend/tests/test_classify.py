@@ -6,7 +6,7 @@ import json
 import os
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -15,9 +15,10 @@ import psycopg
 import pytest
 
 from app.ai.classify import CLASSIFICATION_LABELS, classify_reply
+from app.engine.state import SYSTEM, Event, transition
 from app.queue import Job
 from app.tenancy import admin_connection, tenant_connection
-from app.worker import HANDLERS
+from app.worker import HANDLERS, process_one
 from tests.fake_llm import Fake, gemini_response, install_fake
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://app:app@localhost:5433/keptcash")
@@ -98,6 +99,7 @@ def scenario() -> Iterator[Scenario]:
         finally:
             conn.execute("alter table audit_log enable trigger audit_log_append_only")
         conn.execute("delete from agent_runs where tenant_id = %s", (s.tenant_id,))
+        conn.execute("delete from promises_to_pay where tenant_id = %s", (s.tenant_id,))
         conn.execute("delete from communications where tenant_id = %s", (s.tenant_id,))
         conn.execute("delete from collection_cases where tenant_id = %s", (s.tenant_id,))
         conn.execute("delete from invoices where tenant_id = %s", (s.tenant_id,))
@@ -272,6 +274,47 @@ def test_extracted_fields_are_stored_and_queued_untouched(scenario: Scenario, fa
 
     assert _agent_run(scenario)["external_result"]["extracted"] == extracted
     assert _route_payload(scenario)["extracted"] == extracted
+
+
+def test_relative_weekday_promise_gets_a_deterministic_date(
+    scenario: Scenario, fake: Fake
+) -> None:
+    _, responders = fake
+    received_at = datetime.now(UTC).replace(hour=12, minute=0, second=0, microsecond=0)
+    days_ahead = (4 - received_at.weekday()) % 7
+    if days_ahead == 0:
+        days_ahead = 7
+    expected_date = (received_at.date() + timedelta(days=days_ahead)).isoformat()
+    reply = "Thanks — we'll pay invoice INV-54 by Friday."
+    with admin_connection() as conn:
+        conn.execute(
+            "update communications set sent_body = %s, occurred_at = %s where id = %s",
+            (reply, received_at, scenario.communication_id),
+        )
+    with tenant_connection(scenario.tenant_id) as conn:
+        transition(conn, scenario.case_id, Event.DIAGNOSED, actor=SYSTEM)
+        transition(conn, scenario.case_id, Event.DRAFT_READY, actor=SYSTEM)
+        transition(conn, scenario.case_id, Event.SENT, actor=SYSTEM)
+    responders.append(lambda _r: gemini_response(_response("PAYMENT_SCHEDULED", 0.95)))
+
+    _run(scenario)
+
+    assert _route_payload(scenario)["extracted"] == {"promised_date": expected_date}
+    with tenant_connection(scenario.tenant_id) as conn:
+        assert process_one(conn)  # route_reply -> record_promise
+    with tenant_connection(scenario.tenant_id) as conn:
+        assert process_one(conn)  # record_promise -> PROMISE_TO_PAY
+
+    with admin_connection() as conn:
+        state = conn.execute(
+            "select state from collection_cases where id = %s", (scenario.case_id,)
+        ).fetchone()
+        promise = conn.execute(
+            "select promised_date from promises_to_pay where case_id = %s",
+            (scenario.case_id,),
+        ).fetchone()
+    assert state == ("PROMISE_TO_PAY",)
+    assert promise == (date.fromisoformat(expected_date),)
 
 
 def test_reply_appears_only_inside_untrusted_delimiters(scenario: Scenario, fake: Fake) -> None:
