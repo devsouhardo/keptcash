@@ -155,13 +155,26 @@ def fetch_attachment(client: httpx.Client, message_id: str, attachment_id: str) 
 
 
 def _owned_threads(conn: psycopg.Connection[Any], tenant_id: UUID) -> list[tuple[str, UUID]]:
-    """Thread ids this tenant owns: every outbound send's own message id."""
+    """Gmail thread ids this tenant owns: every Gmail send's own message id.
+
+    `mail_provider` is load-bearing, not decoration. `gmail_message_id` holds
+    either provider's id, so without the filter this claimed Nylas rows too —
+    and Gmail answers a Nylas id with 400, which `_get_thread` raises on,
+    aborting the pass for every thread below. One Nylas send stopped the tenant
+    ingesting Gmail replies entirely.
+
+    NULL counts as Gmail, deliberately: Gmail was the only sender before the
+    column existed, and rows seeded directly (e2e/helpers/seed.ts) still leave
+    it unset. Only an explicit 'nylas' is excluded, which is exactly the row
+    that causes the 400 — so this narrows the query by the bug and nothing else.
+    """
 
     rows = conn.execute(
         """
         select gmail_message_id, case_id
         from communications
         where tenant_id = %s and direction = 'outbound' and gmail_message_id is not null
+          and coalesce(mail_provider, 'gmail') = 'gmail'
         """,
         (tenant_id,),
     ).fetchall()

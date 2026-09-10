@@ -120,8 +120,10 @@ function authStatePath(role: Role): string {
 // Playwright test files run in separate worker processes, so an in-memory
 // map alone can't stop two workers both signing in for the same role. An
 // fs directory lock (mkdir is atomic) makes the "once per role per run"
-// guarantee hold across processes; the in-memory map below only saves
-// redundant work within a single worker.
+// guarantee hold across processes; the in-memory map below dedupes only
+// IN-FLIGHT sign-ins within a single worker, and is cleared as soon as one
+// settles — it must never become a cache of "this role is already signed in",
+// because the state file can legitimately be deleted mid-run (auth.spec.ts).
 async function withLock<T>(lockDir: string, fn: () => Promise<T>): Promise<T> {
   mkdirSync(path.dirname(lockDir), { recursive: true });
   for (;;) {
@@ -201,9 +203,16 @@ export async function authedSession(
   if (!existsSync(statePath)) {
     let pending = inFlight.get(role);
     if (!pending) {
+      // `.finally` matters: without it a settled promise stays in the map and
+      // becomes a permanent "this role is signed in" cache. auth.spec.ts
+      // deliberately deletes `.auth/staff.json` after its sign-out test (that
+      // session is revoked), and the next caller would then await the stale
+      // resolved promise, skip the sign-in, and hit ENOENT on storageState
+      // below. Dropping the entry when it settles makes the next caller
+      // re-check disk, which is the whole point of the existsSync guard.
       pending = withLock(`${statePath}.lock`, async () => {
         if (!existsSync(statePath)) await signIn(browser, role);
-      });
+      }).finally(() => inFlight.delete(role));
       inFlight.set(role, pending);
     }
     await pending;

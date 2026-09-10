@@ -242,8 +242,9 @@ def send_email(conn: psycopg.Connection[Any], job: Job) -> None:
         mail_provider = "gmail"
 
     conn.execute(
-        "update communications set gmail_message_id = %s, thread_id = %s where id = %s",
-        (message_id, thread_id, comm_id),
+        "update communications set gmail_message_id = %s, thread_id = %s,"
+        " mail_provider = %s where id = %s",
+        (message_id, thread_id, mail_provider, comm_id),
     )
     audit(
         conn,

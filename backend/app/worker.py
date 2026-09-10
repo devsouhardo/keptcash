@@ -91,9 +91,21 @@ def process_one(
     try:
         if handler is None:
             raise LookupError(f"no handler registered for job kind {job.kind}")
-        handler(conn, job)
+        # The savepoint is what makes a handler ATOMIC. Without it, catching the
+        # handler's exception below means this `with tenant_connection(...)`
+        # block exits cleanly, so psycopg commits every row the handler wrote
+        # before it raised. Handlers routinely write a side effect and only then
+        # `transition()` the case that justifies it (engine/disputes.py,
+        # engine/promises.py), and the audit row comes after the transition — so
+        # a refused transition used to leave the row committed, the case
+        # unchanged, and nothing in `audit_log` to explain either. All of a
+        # handler's writes, or none.
+        with conn.transaction():
+            handler(conn, job)
     except Exception as error:
         # Handler failures become queue state, never worker process failures.
+        # This runs OUTSIDE the savepoint, so the queue bookkeeping and its
+        # audit row still commit while the handler's own writes are gone.
         logger.exception("job %s (%s) failed", job.id, job.kind)
         retry_or_fail(conn, job, error)
     else:

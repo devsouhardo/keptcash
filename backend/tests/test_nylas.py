@@ -415,7 +415,10 @@ def test_send_email_uses_nylas_when_a_grant_is_connected(
 def _set_thread(nx: dict[str, Any]) -> None:
     with admin_connection() as conn:
         conn.execute(
-            "update communications set gmail_message_id = 'msg-out-1', thread_id = 'thr-1'"
+            # mail_provider is what nylas_poll selects on: `thread_id` alone cannot
+            # identify a Nylas send, because gmail_send populates it for Gmail too.
+            "update communications set gmail_message_id = 'msg-out-1', thread_id = 'thr-1',"
+            " mail_provider = 'nylas'"
             " where id = %s",
             (nx["comm"],),
         )

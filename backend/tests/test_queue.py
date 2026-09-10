@@ -104,6 +104,51 @@ def test_two_concurrent_claimers_never_get_the_same_job(queue_tenant: UUID) -> N
     assert claimed_ids.count(None) == 1
 
 
+def test_a_failed_handler_commits_nothing_it_wrote(queue_tenant: UUID) -> None:
+    """A handler that writes and then raises must leave NO trace of the write.
+
+    `process_one` catches the handler's exception and turns it into queue state,
+    so the `with tenant_connection(...)` block around it exits cleanly and
+    psycopg COMMITS — taking every row the handler wrote before it raised. That
+    is how a dispute row outlives the `transition()` that would have justified
+    it (engine/disputes.py inserts, then transitions from a state the machine
+    may refuse), leaving an orphan row, an unchanged case, and no audit row at
+    all, because the audit write comes after the transition. Handlers must be
+    atomic: all of the handler's writes, or none.
+    """
+
+    def writes_then_raises(conn: psycopg.Connection, job: object) -> None:
+        conn.execute(
+            "insert into jobs (tenant_id, kind, payload) values (%s, %s, %s::jsonb)",
+            (queue_tenant, "side_effect_of_a_doomed_handler", "{}"),
+        )
+        raise RuntimeError("the transition this write depended on was refused")
+
+    previous = HANDLERS.get("writes_then_raises")
+    HANDLERS["writes_then_raises"] = writes_then_raises
+    try:
+        with tenant_connection(queue_tenant) as conn:
+            enqueue(conn, "writes_then_raises", {}, queue_tenant)
+        with tenant_connection(queue_tenant) as conn:
+            assert process_one(conn)
+    finally:
+        if previous is None:
+            HANDLERS.pop("writes_then_raises", None)
+        else:
+            HANDLERS["writes_then_raises"] = previous
+
+    with admin_connection() as conn:
+        orphans = conn.execute(
+            "select count(*) from jobs where tenant_id = %s and kind = %s",
+            (queue_tenant, "side_effect_of_a_doomed_handler"),
+        ).fetchone()
+    assert orphans is not None
+    assert orphans[0] == 0, (
+        "the failed handler's write was committed — handlers are not atomic, so a "
+        "side effect can outlive the state change that justified it"
+    )
+
+
 def test_handler_failure_retries_then_audits_failed_job(queue_tenant: UUID) -> None:
     def raises(_conn: psycopg.Connection, _job: object) -> None:
         raise RuntimeError("handler exploded")

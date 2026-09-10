@@ -158,6 +158,29 @@ changed (new feature merged, dependency bump, etc.) rather than on a fixed caden
       symptom with a fail-fast preflight; its own backlog (Doppler→GH-Actions auto-sync cutover) is
       out of scope here but worth tracking from this domain too
 
+### Bucket D — the suite's own trustworthiness (opened 2026-09-10)
+Not "is CI red" but "would CI even tell us". Three specs that cannot be trusted today, each a
+NON-quota cause (the Gemini/Nylas 429s of 2026-09-10 are tracked separately, below):
+- [ ] `cases.spec.ts:97` — flaky in CI (34446178698, 34447706130, 34449887056) and fails at 0ms
+      in a local full-suite run, taking the file's other 5 tests to `skipped` with it. Passes
+      alone. So: cross-spec state, a `beforeAll`/fixture failure, not the test body.
+- [ ] `email-loop.spec.ts` — **never once observed green**, in any run, ever. PR #205 fixed the
+      structural half (both polls declared budgets larger than the 60s per-test cap, so neither
+      could return; and the retry skipped at the AWAITING_APPROVAL guard, so a failure reported
+      as "flaky" and exited 0). Open question: `gmail_send.py:234-241` routes the send through
+      Nylas whenever a Nylas grant is connected, which CI's `connect_sandbox` always does — yet
+      the spec asserts arrival via the GMAIL mailbox and ingest via `gmail_poll`. If that
+      pairing cannot work, the spec is structurally unable to pass in CI's configuration.
+- [ ] `qbo-live.spec.ts:62` — flaky in 34448115900. Suspect: PR #205 tightened its poll
+      intervals (5s→2s, 3s→1s) against a sandbox documented to throttle (#192/#195). If that is
+      the cause, revert to a slower interval — the speed win there was marginal.
+
+**Standing lesson from 2026-09-10:** never push several PRs concurrently while any of them still
+runs the §17 spec. Four parallel runs burned the day's Gemini and Nylas allowances between them
+and made every live spec unreadable for hours. Sandboxes are shared, singular and rate-limited —
+serialise CI runs that touch them. This is the same contention that makes `--shard` a bad fit for
+this suite.
+
 ## Evidence & analysis
 [[e2e-suite-red-since-252]]
 [[acceptance-yml-gcp-auth-gap]]
@@ -358,3 +381,21 @@ merge-triggered CI runs both times. Then closed #190 too: re-checked its "delete
 follow-up live instead of assuming it still applied — the org only holds 3 grants today, none
 look orphaned, so there's nothing to delete; closed with that finding on the issue. This domain
 now has zero open issues of its own.
+
+**2026-09-10 — the wall-clock work reframed this domain's job.** CI went 27m45s -> 10m51s (PRs
+#203-#206; see LOG). The headline find was not a slow test but an inverted gate: `acceptance.spec.ts`
+ran 17.5 min on every PR (74% of all e2e test time) while the nightly built to run it skipped in
+~10s and had **never once executed it**. Two specs were also found unable to fail at all —
+`email-loop` (budgets above the test cap, then a retry that skipped into "flaky" green) and
+`integrations` (burning a Nylas grant per run, then passing on the error branch once the quota
+went). That is the new focus: **bucket D below — not "is CI red" but "would CI even tell us".**
+
+2026-09-10 | test run — audited the whole GitHub Actions pipeline for wall-clock, then shipped it:
+PRs #203 (§17 off the PR path + the nightly's missing `connect_sandbox`), #204 (overlapped e2e
+setup, 159s->116s; concurrency group; job timeouts; node24 actions), #205 (double `/` render in
+`signedIn`, poll intervals, email-loop budgets), #206 (Nylas find-before-create). `Run e2e`
+24m59s -> 8m26s, verified green in run 34444169386. Merged all four on a "no new failures vs
+main's own baseline" standard rather than green, because main itself was failing 3 specs on
+exhausted Gemini/Nylas quotas — which I caused by pushing four PRs concurrently while each still
+carried §17. Opened bucket D for the three remaining NON-quota failures and dispatched one agent
+per spec.

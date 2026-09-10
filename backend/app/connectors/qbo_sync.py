@@ -16,6 +16,7 @@ from psycopg.types.json import Jsonb
 
 from ..audit import audit
 from ..queue import Job
+from ..tenancy import tenant_connection
 from . import qbo as qbo_connector
 from .qbo import QBORequestError, _decrypt_tokens, qbo_access_token, qbo_api_base_url
 
@@ -540,12 +541,19 @@ def qbo_sync(conn: psycopg.Connection[Any], job: Job) -> None:
     try:
         _run_qbo_sync(conn, job)
     except Exception as error:
-        _write_sync_health(
-            conn,
-            job.tenant_id,
-            run_at=datetime.now(UTC),
-            error=f"{type(error).__name__}: {error}",
-        )
+        # On its OWN connection, deliberately. A record *about* a failed
+        # transaction cannot live *inside* it: the worker runs each handler in a
+        # savepoint (worker.py) so a handler that raises leaves none of its
+        # writes behind, and this diagnostic would be rolled back with the work
+        # it describes. Committing it separately is what keeps the Integrations
+        # screen and services.spec.ts able to say why the sync failed.
+        with tenant_connection(job.tenant_id) as health_conn:
+            _write_sync_health(
+                health_conn,
+                job.tenant_id,
+                run_at=datetime.now(UTC),
+                error=f"{type(error).__name__}: {error}",
+            )
         raise
 
 

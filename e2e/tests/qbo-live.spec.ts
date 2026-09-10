@@ -24,6 +24,24 @@ import { sql } from "../helpers/db";
 
 const SYNC_MS = 4 * 60_000; // qbo_sync on demand: queued now, runs on the next worker pass
 const JOB_MS = 2 * 60_000;
+/**
+ * How often to re-ask for a sync while waiting for one to land.
+ *
+ * `qbo_sync` is a delta on `integrations.last_sync_at` and QuickBooks' query
+ * API is read-after-write eventual, so a sync that fires seconds after we
+ * write to the sandbox can legitimately come back with nothing. The worker's
+ * `schedule_tick` only re-arms the recurring `qbo_sync` once the on-demand one
+ * has finished, so after one such miss the next sync is the 5-minute cron —
+ * longer than SYNC_MS, i.e. a guaranteed timeout rather than a slow pass.
+ * Re-asking keeps this wait event-driven instead of staking the whole step on
+ * the first sync winning that race. On the happy path (seconds) none of these
+ * ever fire, so it costs the shared sandbox nothing.
+ *
+ * It deliberately does NOT paper over a sync that misses a row AND advances
+ * `last_sync_at` past it: that row is excluded from every later delta, no
+ * amount of re-asking recovers it, and this spec should stay red for it.
+ */
+const RESYNC_MS = 30_000;
 
 let s: Signed;
 let session: QboSession | undefined;
@@ -62,6 +80,15 @@ test.describe("QuickBooks sandbox → sync → case → payment → closed", () 
   test("an overdue invoice created in QuickBooks reaches the product, opens a diagnosed case, and its QuickBooks payment closes it", async () => {
     test.setTimeout(SYNC_MS * 2 + JOB_MS * 3);
     const { page } = s;
+    /** A probe for the top of a poll: re-asks for a sync once every RESYNC_MS. */
+    const resyncer = () => {
+      let due = Date.now() + RESYNC_MS;
+      return async () => {
+        if (Date.now() < due) return;
+        due = Date.now() + RESYNC_MS;
+        await apiRequest(page, "POST", "/integrations/qbo/sync");
+      };
+    };
     const stamp = `e2e-${Date.now()}`;
     const amountCents = 100_000 + (Date.now() % 900_000);
     session = await qboSession(requireQboSandboxCredentials());
@@ -78,8 +105,10 @@ test.describe("QuickBooks sandbox → sync → case → payment → closed", () 
     await test.step("sync: the invoice and customer appear in the product as synced from QuickBooks", async () => {
       expect((await apiRequest(page, "POST", "/integrations/qbo/sync")).status()).toBe(202);
       let invoiceId = "";
+      const resync = resyncer();
       await expect
         .poll(async () => {
+          await resync();
           const { items } = await api<{ items: Array<{ id: string; number: string; balance_cents: number; customer_name: string }> }>(page, "/invoices?limit=100");
           const mine = items.find((i) => i.number === stamp);
           if (mine) invoiceId = mine.id;
@@ -121,8 +150,10 @@ test.describe("QuickBooks sandbox → sync → case → payment → closed", () 
       made.payment = await createQboPayment(session!, { customerId: made.customer!.id, invoiceId: made.invoice!.id, amountCents, txnDate: isoDate(0) });
       expect((await apiRequest(page, "POST", "/integrations/qbo/sync")).status()).toBe(202);
       let paymentId = "";
+      const resync = resyncer();
       await expect
         .poll(async () => {
+          await resync();
           const rows = sql(`select id from payments where tenant_id = '${s.tenantId}' and qbo_id = '${made.payment!.id}'`);
           paymentId = rows;
           return rows || null;

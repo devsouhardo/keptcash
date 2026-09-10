@@ -388,3 +388,42 @@ def test_gmail_poll_is_a_noop_when_gmail_is_not_connected(
         gmail_poll(conn, _job(tenant_id))
 
     assert _inbound_rows(tenant_id, case_id) == []
+
+def test_each_poller_claims_only_its_own_provider_rows(gr: dict[str, Any]) -> None:
+    """A Nylas-sent message must be invisible to gmail_poll, and vice versa.
+
+    `gmail_message_id` holds either provider's id and BOTH senders populate
+    `thread_id`, so a null-check cannot tell them apart. gmail_poll used to hand
+    Nylas ids to the Gmail API, which answers 400 — and `_get_thread` raises
+    straight out of the per-thread loop, so one such row aborted the whole pass
+    for every thread the tenant owned. A tenant that had ever sent one message
+    via Nylas stopped ingesting Gmail replies entirely, for as long as that row
+    existed. `nylas_poll` had the same bug mirrored on `thread_id`.
+    """
+    from app.connectors.gmail_replies import _owned_threads as gmail_owned
+    from app.connectors.nylas import _owned_threads as nylas_owned
+
+    tenant_id = gr["tenant_id"]
+    case_id = gr["case_id"]
+    nylas_comm = uuid4()
+    with admin_connection() as conn:
+        conn.execute(
+            "insert into communications (id, tenant_id, case_id, direction, draft_body,"
+            " sent_body, gmail_message_id, thread_id, mail_provider)"
+            " values (%s, %s, %s, 'outbound', %s, %s, %s, %s, 'nylas')",
+            (nylas_comm, tenant_id, case_id, DRAFT, DRAFT, "nylas-msg-1", "nylas-thread-1"),
+        )
+
+    with tenant_connection(tenant_id) as conn:
+        gmail_ids = [thread_id for thread_id, _ in gmail_owned(conn, tenant_id)]
+        nylas_ids = [thread_id for thread_id, _ in nylas_owned(conn, tenant_id)]
+
+    with admin_connection() as conn:
+        conn.execute("delete from communications where id = %s", (nylas_comm,))
+
+    assert "nylas-msg-1" not in gmail_ids, (
+        "gmail_poll claimed a Nylas-sent row; Gmail answers that id with 400 and the "
+        "raise aborts the whole pass, so every Gmail reply for this tenant is lost"
+    )
+    assert "nylas-thread-1" in nylas_ids, "nylas_poll must still claim its own row"
+    assert ORIGINAL_MESSAGE_ID in gmail_ids, "gmail_poll must still claim its own row"

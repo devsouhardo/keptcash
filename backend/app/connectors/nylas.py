@@ -439,6 +439,7 @@ def _owned_threads(conn: psycopg.Connection[Any], tenant_id: UUID) -> list[tuple
         select thread_id, case_id
         from communications
         where tenant_id = %s and direction = 'outbound' and thread_id is not null
+          and mail_provider = 'nylas'
         """,
         (tenant_id,),
     ).fetchall()
