@@ -5,12 +5,23 @@ on:
     branches: [main]
   pull_request:
 
+# A PR's older run is superseded as soon as its branch is pushed again. A push
+# to main is never cancelled — that would leave main's HEAD unverified.
+# `github.ref` is refs/pull/<n>/merge on a PR (unique per PR) and
+# refs/heads/main on a push, so one group covers both.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 10 # measured 20s
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.0.1 # exact: this action has no floating v10 tag
+        with:
+          enable-cache: false # the cache restores ~1.5KB and costs more than uv sync
       - run: bash -n scripts/dev-local.sh
       - run: bash scripts/lint-invariants.sh
       - run: uv sync
@@ -22,12 +33,13 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 10 # measured 1m07s
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: pnpm install
@@ -43,12 +55,13 @@ jobs:
     # only surfaced after merge. This job closes that hole without booting the
     # stack.
     runs-on: ubuntu-latest
+    timeout-minutes: 10 # measured 19s
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: pnpm install
@@ -68,6 +81,7 @@ jobs:
     # — llm.py routes to the Developer API whenever GEMINI_API_KEY is set, and
     # embeddings only ever speak the Developer API regardless).
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # measured 37s when it runs at all
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
@@ -75,7 +89,7 @@ jobs:
     env:
       HAS_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v3
         id: changes
         with:
@@ -87,7 +101,9 @@ jobs:
       - if: steps.changes.outputs.ai == 'true' && env.HAS_GEMINI_API_KEY != 'true'
         run: echo "::notice::evals skipped, GEMINI_API_KEY secret is not set"
       - if: steps.changes.outputs.ai == 'true' && env.HAS_GEMINI_API_KEY == 'true'
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.0.1
+        with:
+          enable-cache: false
       - if: steps.changes.outputs.ai == 'true' && env.HAS_GEMINI_API_KEY == 'true'
         run: uv sync && uv run python -m evals.run injection
         working-directory: backend
@@ -96,8 +112,11 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
+    # ~10m once acceptance.spec.ts left the suite; 3x headroom. Without this a
+    # hung job burns GitHub's 360-minute default.
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Preflight — required secrets present
         env:
           QBO_CLIENT_ID: ${{ secrets.QBO_CLIENT_ID }}
@@ -119,28 +138,79 @@ jobs:
             E2E_QBO_SANDBOX_REALM_ID E2E_QBO_REFRESH_TOKEN GEMINI_API_KEY; do
               [ -n "${!k}" ] || echo "$k"
             done)
-          [ -z "$missing" ] || { echo "::error::GH Actions secrets empty or absent: $(echo $missing | tr '\n' ' ')— re-sync from Doppler project keptcash"; exit 1; }
-      - uses: astral-sh/setup-uv@v5
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Start Postgres + the pgai vectorizer
-        # The vectorizer worker runs too, or rag.spec.ts waits 180s for a queue
-        # nothing is draining (issue #172: this step used to start `db` alone).
-        # Migrations run in the next step; the worker polls until they land.
+          [ -z "$missing" ] || { echo "::error::GH Actions secrets empty or absent: $(echo "$missing" | tr '\n' ' ')— re-sync from Doppler project keptcash"; exit 1; }
+      # Setup runs as three overlapping branches from here. Nothing below needs
+      # anything above it until the two joins ("Start api + worker" needs the
+      # db, "Wait for stack" needs web). infra is network-bound (~700MB of
+      # images), the web build is CPU-bound and touches neither the db nor the
+      # api — mac.yml builds the frontend with no stack at all — and the e2e
+      # deps are both. Run serially they cost ~159s; overlapped, ~75s.
+      - name: Pull + start Postgres and the pgai vectorizer (background)
+        # One `compose pull` fetches BOTH images concurrently; they used to be
+        # pulled one after the other by two separate `up` calls (19.7s + 36.5s).
+        # The start sequence itself is unchanged: the vectorizer only comes up
+        # once the db is healthy, and it polls until the migrations that the
+        # join below runs have landed (#172). `timeout` keeps a stalled
+        # registry from hanging the job instead of failing it.
         run: |
-          docker compose up -d db
-          timeout 60 bash -c 'until docker compose exec -T db pg_isready -U app -d keptcash; do sleep 1; done'
-          docker compose up -d vectorizer
+          (
+            timeout 600 docker compose pull --quiet &&
+            docker compose up -d db &&
+            timeout 60 bash -c 'until docker compose exec -T db pg_isready -U app -d keptcash; do sleep 1; done' &&
+            docker compose up -d vectorizer
+          ) > "$RUNNER_TEMP/infra.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/infra.pid"
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      - uses: astral-sh/setup-uv@v10.0.1 # exact: this action has no floating v10 tag
+        with:
+          enable-cache: false # the cache restores ~1.5KB and costs more than uv sync
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build + start web (background)
+        # Runs under the image pull instead of after it. `pnpm start` never
+        # returns, so this subshell stays alive for the rest of the job and
+        # "Wait for stack" polls the port rather than waiting on the pid.
+        run: |
+          (
+            cd frontend &&
+            pnpm install --frozen-lockfile &&
+            pnpm build &&
+            pnpm start
+          ) > "$RUNNER_TEMP/web.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/web.pid"
+        env:
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+      - name: Install e2e deps
+        # Its own pnpm store: the frontend install above may still be running,
+        # and two pnpm processes writing one store is the only race this
+        # reordering introduces. `--with-deps` stays (it apt-installs
+        # chromium's system libraries) and is free here — this branch finishes
+        # well inside the image pull it runs under.
+        run: |
+          cd e2e
+          pnpm install --frozen-lockfile --store-dir "$RUNNER_TEMP/pnpm-store-e2e"
+          pnpm exec playwright install --with-deps chromium
       - name: Start api + worker
+        # Join 1 — needs the db. `wait` cannot reach a child of a previous
+        # step's shell, so this waits on the pid and then asserts on the
+        # outcome (both containers running), which is stricter than an exit
+        # code: a background failure cannot pass silently.
         # The WORKER runs too: the suite drives the engine loop through real
         # jobs (engine-loop, lifecycle) and services.spec asserts it is alive.
         run: |
+          pid=$(cat "$RUNNER_TEMP/infra.pid")
+          while kill -0 "$pid" 2>/dev/null; do sleep 1; done
+          cat "$RUNNER_TEMP/infra.log"
+          running=$(docker compose ps --status running --services)
+          for s in db vectorizer; do
+            grep -qx "$s" <<<"$running" || { echo "::error::$s did not come up (log above)"; exit 1; }
+          done
           cd backend && uv sync
           DATABASE_URL=postgresql://app:app@127.0.0.1:5433/keptcash uv run python -m app.migrate
           DATABASE_URL=postgresql://app:app@127.0.0.1:5433/keptcash uv run uvicorn app.main:app --port 8000 &
@@ -164,19 +234,24 @@ jobs:
           LLM_MODEL_CLASSIFY: ${{ secrets.LLM_MODEL_CLASSIFY }}
           LLM_MODEL_DRAFT: ${{ secrets.LLM_MODEL_DRAFT }}
           LLM_MODEL_EXTRACT: ${{ secrets.LLM_MODEL_EXTRACT }}
-      - name: Start web
-        run: |
-          cd frontend && pnpm install && pnpm build
-          pnpm start &
-        env:
-          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
-          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
-      - name: Install e2e deps
-        run: cd e2e && pnpm install && pnpm exec playwright install --with-deps chromium
       - name: Wait for stack
+        # Join 2 — needs web, whose build started back at the top and may still
+        # be running, hence 180s rather than 60s. The pid check breaks out the
+        # moment the build died and dumps its log, where this step used to
+        # report a broken build as a bare 60s curl timeout.
         run: |
-          timeout 60 bash -c 'until curl -sf http://127.0.0.1:8000/healthz; do sleep 1; done'
-          timeout 60 bash -c 'until curl -sf http://127.0.0.1:3000; do sleep 1; done'
+          timeout 60 bash -c 'until curl -sf http://127.0.0.1:8000/healthz >/dev/null; do sleep 1; done'
+          pid=$(cat "$RUNNER_TEMP/web.pid")
+          for _ in $(seq 180); do
+            curl -sf http://127.0.0.1:3000 >/dev/null && break
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:3000 >/dev/null || {
+            cat "$RUNNER_TEMP/web.log"
+            echo "::error::web never came up — pnpm install, build or start failed (log above)"
+            exit 1
+          }
       - name: Seed dev data + connect the sandboxes
         # connect-sandbox replays the e2e refresh tokens (and creates the Nylas
         # agent mailbox) so the live QBO/Gmail/Nylas specs run here; it is
