@@ -53,8 +53,12 @@ not mid-verification of some PR) surfaced one more real finding: `invoices.spec.
 #192 (QBO throttle) got a real, minimal, well-scoped fix too (PR #195, dispatched to a Sonnet
 high-effort worker): enriched the already-correct 429 handling's error message with Intuit's own
 fault detail, and a deliberate decision *not* to demote `qbo-live.spec.ts` to nightly, argued
-in the PR body. Next: nothing bucket- or issue-shaped is open; #190/#191 remain as standalone
-follow-ups (#192/#193 closed).
+in the PR body. #190/#191 got real fixes (PR #196, PR #199), and verifying #196 surfaced one
+more finding, #197 (audit cursor pagination under concurrent writes), fixed via PR #198. All
+three closed 2026-09-10 (#190 after confirming its "delete stale grants" follow-up no longer
+applies — the org holds only 3 legitimate grants). Next: this domain has zero open issues;
+resume with a fresh baseline `e2e` run on `main` whenever there's reason to believe something's
+changed (new feature merged, dependency bump, etc.) rather than on a fixed cadence.
 
 ## Backlog
 - [x] File issues for bucket A (the 5 always-failing tests) — #163 (parent) with sub-issues
@@ -99,11 +103,26 @@ follow-ups (#192/#193 closed).
       `qbo-sync.spec.ts`; #172 → `rag.spec.ts:27` (12-13s, 3 separate runs). Closed #171 and
       parent #169 with comments explaining what was actually wrong in each (neither was what its
       own ticket assumed) and cross-linking #192.
-- [ ] #190 — Nylas sandbox org's agent-mailbox grant quota exhausted; clean up stale grants or
-      raise the limit, consider a find-or-create lookup in `connect_nylas()` so repeat CI runs
-      stop consuming new grants
-- [ ] #191 — classifier/router sent a clear "we'll pay by Friday" reply to `HUMAN_REVIEW`
-      instead of `PROMISE_TO_PAY`; first-ever real signal from `nylas-loop.spec.ts` in CI
+- [x] #190 — Nylas sandbox org's agent-mailbox grant quota exhausted. Fixed with a find-or-create
+      lookup in `connect_nylas()` (PR #196, merged) so repeat CI runs stop consuming new grants.
+      Live-checked the "delete stale grants" follow-up before closing: the org holds only 3
+      grants total, none look like orphaned duplicates from the incident — nothing safe to
+      delete. Closed with that finding; if `403` recurs, the only lever left is raising the
+      plan's quota with Nylas (account/billing, not code).
+- [x] #191 — classifier/router sent a clear "we'll pay by Friday" reply to `HUMAN_REVIEW`
+      instead of `PROMISE_TO_PAY`. Root cause was downstream of classification: Gemini already
+      scored it `PAYMENT_SCHEDULED` above the routing floor, but `record_promise` couldn't parse
+      "Friday" as an ISO date and escalated. Fixed with deterministic weekday-date extraction in
+      `classify_reply` (PR #199, merged, dispatched to a Codex worker via Orca orchestration).
+      Verified live: `nylas-loop.spec.ts:60` passed for real in CI, case landed in
+      `PROMISE_TO_PAY`.
+- [x] #197 — `audit-agent.spec.ts:112` cursor pagination assumed `id` order tracks `at` order;
+      broke under concurrent writes since `audit_log.at` used `now()` (transaction-start time)
+      while `id` is assigned at `INSERT` execution. Surfaced only once #190's fix let enough
+      traffic through for the test to stop self-skipping on low data volume. Fixed by switching
+      the `audit()` insert to `clock_timestamp()` (PR #198, merged, dispatched in parallel with
+      #191's worker, disjoint file scopes, isolated worktrees, no conflicts). Verified live:
+      `audit-agent.spec.ts:100` passed for real in CI.
 - [x] Re-run `e2e` on current `main` fresh (not mid-verification) to see the real baseline now
       that buckets A, B, and C are all closed. Result (run 34375507055): 89 passed, 1 hard fail
       (`invoices.spec.ts:57`, filed as #193), 2 flaky (`email-loop.spec.ts`, `qbo-live.spec.ts`),
@@ -327,3 +346,15 @@ Chrome apt-repo outage (`Hash Sum mismatch` on `dl.google.com`, waited 10 minute
 recovered) before landing fully green. Merged, closed #192 (auto), cancelled the resulting
 merge-triggered CI runs. Nothing bucket- or issue-shaped remains open in this domain; #190/#191
 are the only standing follow-ups.
+2026-09-10 | #197 filed + #190/#191/#197 all closed — a fresh baseline `e2e` run (verifying
+PR #196's own Nylas find-or-create fix) got further than ever before (91 passed instead of dying
+early on the grant 403) and surfaced a new deterministic failure: `audit-agent.spec.ts:112`
+cursor pagination, root-caused to `audit_log.at`'s `now()` vs. `id`'s `INSERT`-time assignment
+diverging under concurrent writers. Filed as #197. Dispatched #191 and #197 as two parallel
+Codex workers via Orca orchestration (`run_5559b48dd31d`, disjoint file scopes, isolated
+top-level worktrees, no conflicts) — both landed real fixes (PR #199, PR #198), each verified
+green against its own named spec in real CI before merging. Cancelled the resulting
+merge-triggered CI runs both times. Then closed #190 too: re-checked its "delete stale grants"
+follow-up live instead of assuming it still applied — the org only holds 3 grants today, none
+look orphaned, so there's nothing to delete; closed with that finding on the issue. This domain
+now has zero open issues of its own.
