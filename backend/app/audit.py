@@ -41,9 +41,10 @@ def audit(
         """
         insert into audit_log
           (tenant_id, actor_type, actor_id, action, entity_type, entity_id,
-           before, after, agent_run_id)
+           before, after, agent_run_id, "at")
         values (
-          current_setting('app.tenant_id')::uuid, %s, %s, %s, %s, %s, %s, %s, %s
+            current_setting('app.tenant_id')::uuid, %s, %s, %s, %s, %s, %s, %s, %s,
+            clock_timestamp()
         )
         """,
         (

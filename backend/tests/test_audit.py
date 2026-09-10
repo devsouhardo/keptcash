@@ -200,6 +200,31 @@ def test_manager_can_read_newest_first_with_cursor_but_staff_is_forbidden(
     assert forbidden.status_code == 403
 
 
+def test_audit_timestamp_is_monotonic_with_id_across_overlapping_transactions(
+    audit_fixture: dict[str, object],
+) -> None:
+    tenant_id = audit_fixture["tenant_id"]
+    entity_id = uuid4()
+
+    # The first transaction starts before the second one, but its insert is
+    # deliberately delayed until after the second transaction commits. This
+    # is the ordering that transaction-scoped now() gets wrong: the later id
+    # receives the earlier transaction start time.
+    with tenant_connection(tenant_id) as first_conn:
+        with tenant_connection(tenant_id) as second_conn:
+            audit(second_conn, "system", None, "second", "invoice", entity_id)
+        audit(first_conn, "system", None, "first", "invoice", entity_id)
+
+    with admin_connection() as conn:
+        rows = conn.execute(
+            'select id, "at" from audit_log where tenant_id = %s and entity_id = %s order by id',
+            (tenant_id, entity_id),
+        ).fetchall()
+
+    assert len(rows) == 2
+    assert rows[0][1] <= rows[1][1]
+
+
 def test_nul_byte_in_a_text_filter_is_a_400_not_a_500(
     audit_fixture: dict[str, object],
 ) -> None:
