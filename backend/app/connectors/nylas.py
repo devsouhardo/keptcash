@@ -316,6 +316,27 @@ class AgentAccountBody(BaseModel):
     name: str | None = Field(default=None, max_length=80)
 
 
+def _existing_grant(client: httpx.Client, email: str) -> str | None:
+    """The grant_id of an already-provisioned Nylas grant for `email`, if any.
+
+    `POST /v3/connect/custom` is NOT idempotent: three sandbox CI runs against
+    the same fixed address each consumed a fresh grant and exhausted the org's
+    quota (#190). `email` and `grant_status` are real server-side filters on
+    `GET /v3/grants` (confirmed live against the sandbox org), so this is a
+    narrow lookup rather than a full list-and-filter.
+    """
+
+    grants = _list_data(
+        client.get("/v3/grants", params={"email": email, "grant_status": "valid", "limit": 1}),
+        "grant lookup",
+    )
+    for grant in grants:
+        grant_id = grant.get("id") or grant.get("grant_id")
+        if isinstance(grant_id, str):
+            return grant_id
+    return None
+
+
 @router.post("/integrations/nylas/agent-account")
 def create_agent_account(
     body: AgentAccountBody,
@@ -325,30 +346,32 @@ def create_agent_account(
 
     try:
         email = f"{body.local_part}@{_agent_domain()}"
-        # Provisioning a mailbox can take a while; a timeout here can leave the
-        # grant created on Nylas's side but unsaved on ours. This call is NOT
-        # idempotent in practice (#190: three sandbox CI runs with the same
-        # fixed address each consumed a fresh grant and hit the org's quota),
-        # so a retry after a timeout may need `connect_sandbox._existing_nylas_grant`-
-        # style find-before-create rather than trusting a second POST to dedupe.
+        # Find before create. Provisioning can take a while, and a timeout here
+        # leaves the grant live on Nylas's side but unsaved on ours; POSTing
+        # again then burns a second grant rather than returning the first. The
+        # e2e suite hits this endpoint on every run against a fixed address, so
+        # without the lookup it consumed the org's whole quota (#190) and then
+        # passed on the error branch, silently retiring the success path.
         with _client(timeout=60.0) as client:
-            data = _data(
-                client.post(
-                    "/v3/connect/custom",
-                    json={
-                        "provider": "nylas",
-                        "name": body.name or "Accounts receivable",
-                        "settings": {"email": email},
-                    },
-                ),
-                "agent account creation",
-            )
+            grant_id: str | None = _existing_grant(client, email)
+            if grant_id is None:
+                data = _data(
+                    client.post(
+                        "/v3/connect/custom",
+                        json={
+                            "provider": "nylas",
+                            "name": body.name or "Accounts receivable",
+                            "settings": {"email": email},
+                        },
+                    ),
+                    "agent account creation",
+                )
+                grant_id = data.get("id") or data.get("grant_id")
     except OAuthConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except (OAuthRequestError, httpx.HTTPError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    grant_id = data.get("id") or data.get("grant_id")
     if not isinstance(grant_id, str):
         raise HTTPException(status_code=502, detail="Nylas agent account response omitted an id")
     _save_grant(

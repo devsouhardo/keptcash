@@ -269,6 +269,11 @@ def test_agent_account_creation_stores_a_hosted_grant(
     nx: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
+        # Find before create: no grant exists for this address yet, so the
+        # lookup comes back empty and provisioning proceeds.
+        if request.url.path == "/v3/grants":
+            assert request.url.params["email"] == AGENT_EMAIL
+            return httpx.Response(200, json={"request_id": "r", "data": []})
         assert request.url.path == "/v3/connect/custom"
         assert request.headers["Authorization"] == "Bearer nylas-api-key"
         body = json.loads(request.content)
@@ -288,6 +293,39 @@ def test_agent_account_creation_stores_a_hosted_grant(
     assert status == "connected"
     assert grant["kind"] == "agent" and grant["grant_id"] == GRANT_ID
     assert "nylas_agent_account_created" in _audit_actions(nx)
+
+
+def test_agent_account_reuses_an_existing_grant_rather_than_burning_another(
+    nx: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`POST /v3/connect/custom` is not idempotent: called twice for the same
+    address it provisions a SECOND grant. The e2e suite calls this endpoint on
+    every run against one fixed mailbox, which exhausted the sandbox org's
+    quota (#190) and then made the spec pass on the error branch — silently
+    retiring the success path. So the grant is looked up first, and a hit must
+    not POST at all."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v3/grants":
+            assert request.url.params["email"] == AGENT_EMAIL
+            assert request.url.params["grant_status"] == "valid"
+            return httpx.Response(
+                200,
+                json={"request_id": "r", "data": [{"id": GRANT_ID, "email": AGENT_EMAIL}]},
+            )
+        raise AssertionError(f"a grant already exists; must not call {request.url.path}")
+
+    seen = _install(monkeypatch, handler)
+    response = _client(nx).post(
+        "/integrations/nylas/agent-account", json={"local_part": "ar", "name": "Acme AR"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["email"] == AGENT_EMAIL
+    assert [r.url.path for r in seen] == ["/v3/grants"], "must not provision a second grant"
+    status, grant = _stored_grant(nx)
+    assert status == "connected"
+    assert grant["kind"] == "agent" and grant["grant_id"] == GRANT_ID
 
 
 def test_agent_account_error_repeats_nylas_message(
