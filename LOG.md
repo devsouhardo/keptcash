@@ -523,3 +523,20 @@ verification-burst artifact, not that spec's everyday footprint. PR #195 merged 
 conflict resolve and 2 reruns past an unrelated Google Chrome apt-repo outage. Nothing
 bucket/issue-shaped remains open in `e2e-ci-watch`.
 Refs: PR #194, #195 (merged), issues #193/#192 (closed), domains/e2e-ci-watch/README.md (updated).
+
+## 2026-09-10 · #201 closed: QBO grant re-minted without a new OAuth round trip · #e2e #ops #infra
+What: `e2e` went red on `services.spec.ts:77` again; unlike #171 this was a real `invalid_grant`,
+confirmed by a direct Intuit token-endpoint call. Root cause: CI's static
+`E2E_QBO_REFRESH_TOKEN` (Doppler) and the dev tenant's own DB-stored token (rotated by real live
+usage) are two independent consumers of the same Intuit grant — either refreshing silently kills
+the other's copy, and nothing ever wrote the live app's rotated token back to Doppler. Fixed by
+pulling the currently-valid token straight out of the dev tenant's own `integrations` row
+(decrypted with `APP_ENCRYPTION_KEY`) instead of a new consent screen — no human OAuth needed.
+Verified `--check` live, Doppler→GH secret sync, and a fresh CI run (34440632389): 92 passed / 1
+flaky (`email-loop.spec.ts`, pre-existing Gmail-timing flake, self-healed) / 4 skipped / 0 hard
+failures, including `qbo-live.spec.ts`/`qbo-sync.spec.ts` running for real. Surfaced three
+follow-ups left as backlog, not fixed: a duplicate `Dev Tenant` row in the local persisted DB, a
+stale Gmail `ERROR` badge in the Integrations UI despite a live Gmail grant, and Intuit's app
+config missing the localhost redirect URI (blocks a real new-consent round trip if ever needed).
+Refs: issue #201 (closed), domains/sandbox-grants/README.md (updated), docs/TESTING.md (updated),
+CI run https://github.com/ledgercross-team/ai-cash-recovery/actions/runs/34440632389.

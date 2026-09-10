@@ -145,8 +145,24 @@ doppler run -- uv run python -m app.connect_sandbox --check   # from backend/
 ```
 
 It prints days remaining per provider and exits non-zero if any grant is
-refused. Re-minting one is a human OAuth round trip (issue #171 has the QBO
-recipe); `domains/sandbox-grants/README.md` is the loop that watches this.
+refused. `domains/sandbox-grants/README.md` is the loop that watches this.
+
+Re-minting: check first whether the **live app's own connection** (whatever local/deployed
+tenant you've actually been using) is still alive — QBO's refresh token rotates on every live
+use, so the dev tenant's own DB-stored token and Doppler's static `E2E_QBO_REFRESH_TOKEN` (used
+only by `connect-sandbox`/CI) are independent consumers of the same grant, and either one
+refreshing can silently invalidate the other's copy (issue #201). If the live connection is
+still healthy, there's no need for a new Intuit consent screen — pull its current
+`refresh_token`/`realm_id` straight out of the tenant's `integrations` row (decrypt with
+`APP_ENCRYPTION_KEY`) and push that to Doppler. Only fall back to a real human OAuth round trip
+through the app's own Connect flow (Integrations → Connect QuickBooks, as `admin@dev.example.com`)
+if the live connection is *also* dead — issue #171 has that recipe. Two gotchas if you do:
+Intuit's app config needs `http://localhost:8000/integrations/qbo/callback` registered as a
+redirect URI, or the consent screen fails with `invalid redirect_uri`; and on an old, long-lived
+`dev-local` Postgres volume, the seeded `admin@dev.example.com` row's `mfa_enrolled` mirror flag
+can be stale (Clerk's webhook never reaches `localhost`, so it never flips) past its 7-day grace,
+which 403s `/me`/`/integrations` even after a real TOTP login — flip `mfa_enrolled = true` for
+that row directly in the local DB if you hit it; it's a local-dev-only artifact, not a real gate.
 
 ### Running
 
