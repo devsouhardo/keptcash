@@ -73,7 +73,7 @@ e2e/tests/
   engine-loop, lifecycle                              the worker loop (jobs queued on demand) and one case cradle to grave
   services, deploy-smoke                              is everything up
   qbo-sync, qbo-live, email-loop, nylas-loop, rag,    live: real QuickBooks sandbox, Gmail test mailbox, Nylas, embeddings
-  acceptance                                          planning pack §17 verbatim (nightly workflow)
+  acceptance                                          planning pack §17 verbatim (@nightly — see below)
   planned                                             fixme'd specs for surfaces not built yet
 ```
 
@@ -93,6 +93,13 @@ e2e/tests/
 - **Half flows and stale screens are flows.** Abandoned edits, empty inputs,
   double submits (Idempotency-Key), acting on a case a colleague already
   decided, deep links to gone rows — each has a spec and an expected message.
+- **`@nightly` is the one exception to "the gate runs everything".** Tag a
+  `test.describe` with it only when the spec's cost is minutes of waiting on
+  real external schedules that no amount of tuning removes — today that is
+  `acceptance` alone (§17 waits out the worker's own qbo_sync/open_cases/
+  gmail_poll crons on purpose, ~18 min). `pnpm test` filters the tag out;
+  `.github/workflows/acceptance.yml` is then the ONLY thing that runs it, so
+  tagging a spec without a job that executes it deletes its coverage.
 - A red test is triaged (real bug / stale test / env), never assertion-loosened.
 - New feature PR = new or extended spec. The suite compounds.
 - `e2e/test-results/`, `playwright-report/`, `evidence/` are output, never committed.
@@ -167,9 +174,9 @@ that row directly in the local DB if you hit it; it's a local-dev-only artifact,
 ### Running
 
 ```
-cd e2e && doppler run -- pnpm test                       # everything (acceptance skips unless its creds are set)
+cd e2e && doppler run -- pnpm test                       # the gate: everything except @nightly
 cd e2e && doppler run -- pnpm exec playwright test tests/approvals.spec.ts   # one screen
-cd e2e && doppler run -- pnpm exec playwright test tests/acceptance.spec.ts  # §17, ~45 min, real mail
+cd e2e && doppler run -- pnpm test:acceptance            # §17 only, ~18 min, real QBO + real mail
 ```
 
 ## Cloud boxes: one isolated stack per agent (crabbox)

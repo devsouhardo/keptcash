@@ -86,7 +86,12 @@ const state: { session?: QboSession; made: QboArtifacts } = { made: {} };
 test.describe.configure({ mode: "serial" });
 test.use({ video: "on", trace: "on" });
 
-test.describe("planning pack §17 acceptance scenario", () => {
+// @nightly keeps this out of `pnpm test` — the per-PR gate in ci.yml,
+// scripts/checks.sh and cbx.sh — because it is ~18 minutes of real QBO, Gmail
+// and LLM round trips waiting on the worker's own cron schedules (above). It
+// runs in .github/workflows/acceptance.yml, and locally by explicit path:
+// `cd e2e && doppler run -- pnpm exec playwright test tests/acceptance.spec.ts`.
+test.describe("planning pack §17 acceptance scenario", { tag: "@nightly" }, () => {
   test.beforeAll(() => {
     const missing: string[] = [];
     for (const check of [requireSandbox, requireGmailTestMailboxCredentials, requireQboSandboxCredentials]) {

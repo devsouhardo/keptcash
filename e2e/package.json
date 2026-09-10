@@ -4,7 +4,8 @@
   "engines": { "node": ">=20" },
   "packageManager": "pnpm@10.33.0",
   "scripts": {
-    "test": "playwright test",
+    "test": "playwright test --grep-invert=@nightly",
+    "test:acceptance": "playwright test tests/acceptance.spec.ts",
     "test:headed": "playwright test --headed",
     "report": "playwright show-report"
   },

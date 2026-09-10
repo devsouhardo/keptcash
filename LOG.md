@@ -540,3 +540,7 @@ stale Gmail `ERROR` badge in the Integrations UI despite a live Gmail grant, and
 config missing the localhost redirect URI (blocks a real new-consent round trip if ever needed).
 Refs: issue #201 (closed), domains/sandbox-grants/README.md (updated), docs/TESTING.md (updated),
 CI run https://github.com/ledgercross-team/ai-cash-recovery/actions/runs/34440632389.
+
+## 2026-09-10 · CI wall-clock: 28 min to ~8 min, and §17 finally runs · #infra #ops
+What: acceptance.spec.ts ran 17.5 min on every PR (74% of e2e test time) while the nightly built to run it skipped in 10s, never once executing it. Tagged it @nightly, gave acceptance.yml the connect_sandbox step it lacked, overlapped ci.yml e2e setup (159s->75s), and cut redundant waits in the suite. Also fixed two quiet bugs: email-loop.spec.ts had never passed, and every CI run burned a Nylas grant.
+Refs: PRs #203 #204 #205 #206; [ci.yml](.github/workflows/ci.yml), [acceptance.yml](.github/workflows/acceptance.yml), [TESTING.md](docs/TESTING.md) (updated).

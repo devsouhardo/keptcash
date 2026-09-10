@@ -1,9 +1,11 @@
 # Nightly §17 acceptance run (#37): e2e/tests/acceptance.spec.ts against the
 # REAL QuickBooks sandbox and the REAL Gmail test mailbox. Too slow and too
-# stateful for per-PR CI (ci.yml's e2e job stays as-is); this one is cron +
-# manual dispatch, uploads the whole Playwright report (video + trace of the
-# run — the sales demo and the proof), and skips neutrally when the sandbox
-# secrets are absent (forks, or before a human has minted them).
+# stateful for per-PR CI, so the spec carries the `@nightly` tag that
+# `pnpm test` filters out (e2e/package.json) and THIS job is the only place it
+# runs. It is cron + manual dispatch, uploads the whole Playwright report
+# (video + trace of the run — the sales demo and the proof), and skips
+# neutrally when the sandbox secrets are absent (forks, or before a human has
+# minted them).
 #
 # Secrets it needs (all in the repo's Actions secrets):
 #   Same as ci.yml's e2e job:
@@ -22,12 +24,18 @@
 #     E2E_QBO_REFRESH_TOKEN                     refresh token for the sandbox company (e2e/helpers/qbo.ts)
 #     E2E_GMAIL_TEST_REFRESH_TOKEN              refresh token for the test mailbox's own inbox (e2e/helpers/gmail.ts)
 #
-# Known gap, stated not hidden: the dev tenant's QBO + Gmail CONNECTIONS live
-# in the `integrations` table and come only from the app's OAuth flows (a
-# human clicking through /integrations). This job boots a fresh Postgres, so
-# until there is a way to establish those connections without a browser
-# session (a persistent staging database, or a seeding path — out of #37's
-# scope), the spec reaches its GET /integrations guard and skips loudly there.
+# The dev tenant's QBO + Gmail CONNECTIONS live in the `integrations` table.
+# This job boots a fresh Postgres, so it establishes them itself with
+# `app.connect_sandbox`, which replays the E2E_* refresh tokens into the same
+# stored-credential shape the OAuth callbacks write. That step is what makes
+# this job actually run the spec: without it the tenant has no connected
+# provider, the spec trips its GET /integrations guard, and the run goes green
+# in ~10s having tested nothing — which is what every run before #201 did.
+#
+# Nylas is deliberately left unconnected: `send_email` prefers a Nylas grant
+# over Gmail (backend/app/connectors/gmail_send.py), and §17 asserts delivery
+# into the real Gmail test mailbox. Connecting it here would reroute the send
+# and break the spec, so NYLAS_* is not passed to the connect step below.
 
 name: Acceptance (§17)
 
@@ -118,8 +126,42 @@ jobs:
           SEED_ADMIN_PASSWORD: ${{ secrets.SEED_ADMIN_PASSWORD }}
 
       - if: env.HAS_SANDBOX_SECRETS == 'true'
+        name: Connect the QBO + Gmail sandboxes
+        # Without this the spec trips its GET /integrations guard and skips in
+        # ~10s (e2e/tests/acceptance.spec.ts) — the whole reason this job has
+        # never once executed the scenario it exists for.
+        #
+        # The script's exit status carries no signal here: connect_nylas runs
+        # last and reads NYLAS_AGENT_DOMAIN outside its own try, so with the
+        # Nylas secrets deliberately withheld (see the header) it ALWAYS raises
+        # and main() always exits non-zero — after QBO and Gmail are connected.
+        # So gate on the marker connect_sandbox prints, not on `$?`: a run that
+        # failed to connect qbo/gmail must fail the job loudly rather than go
+        # green and skip, which is exactly the bug being fixed.
+        run: |
+          cd backend
+          output=$(uv run python -m app.connect_sandbox 2>&1) || true
+          echo "$output"
+          grep -q '^+ gmail connected' <<<"$output" || {
+            echo "::error::connect-sandbox did not connect qbo + gmail; §17 would skip"
+            exit 1
+          }
+        env:
+          QBO_ENVIRONMENT: sandbox
+          APP_ENCRYPTION_KEY: ${{ secrets.APP_ENCRYPTION_KEY }}
+          QBO_CLIENT_ID: ${{ secrets.QBO_CLIENT_ID }}
+          QBO_CLIENT_SECRET: ${{ secrets.QBO_CLIENT_SECRET }}
+          E2E_QBO_SANDBOX_REALM_ID: ${{ secrets.E2E_QBO_SANDBOX_REALM_ID }}
+          E2E_QBO_REFRESH_TOKEN: ${{ secrets.E2E_QBO_REFRESH_TOKEN }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          E2E_GMAIL_TEST_ADDRESS: ${{ secrets.E2E_GMAIL_TEST_ADDRESS }}
+          E2E_GMAIL_TEST_REFRESH_TOKEN: ${{ secrets.E2E_GMAIL_TEST_REFRESH_TOKEN }}
+
+      - if: env.HAS_SANDBOX_SECRETS == 'true'
         name: Run §17 acceptance spec
-        run: cd e2e && pnpm exec playwright test tests/acceptance.spec.ts
+        # `test:acceptance`, not `test`: the latter filters out @nightly.
+        run: cd e2e && pnpm test:acceptance
         env:
           CI: "true"
           QBO_ENVIRONMENT: sandbox
