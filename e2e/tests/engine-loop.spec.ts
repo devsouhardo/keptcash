@@ -18,7 +18,9 @@ import { Seed } from "../helpers/seed";
  */
 
 const JOB_MS = 120_000; // the worker runs one job per tenant per 5s pass; other due jobs queue ahead
-const POLL = { timeout: JOB_MS, intervals: [2_000] };
+// 500ms, not 2s: these all wait on the worker's 5s pass, so the sampling
+// interval is pure detection lag on top of it. Same predicate, same timeout.
+const POLL = { timeout: JOB_MS, intervals: [500] };
 
 let s: Signed;
 let seed: Seed;

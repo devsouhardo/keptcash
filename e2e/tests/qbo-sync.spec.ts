@@ -51,7 +51,7 @@ test.describe("QBO sync against the real sandbox", () => {
     await expect
       .poll(async () => (await health())?.last_run_at ?? null, {
         timeout: 120_000,
-        intervals: [2_000],
+        intervals: [500],
         message: "waiting for a qbo_sync run newer than the previous one",
       })
       .not.toBe(before?.last_run_at ?? null);

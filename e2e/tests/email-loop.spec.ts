@@ -1,6 +1,6 @@
 import { type Page } from "@playwright/test";
 import { expect, test } from "../helpers/test";
-import { api, apiRequest } from "../helpers/api";
+import { api, apiRequest, signedIn } from "../helpers/api";
 import { requireSandbox } from "../helpers/env";
 import {
   fetchOriginalHeaders,
@@ -9,6 +9,7 @@ import {
   sendGmailReply,
   testMailboxAccessToken,
 } from "../helpers/gmail";
+import { Seed } from "../helpers/seed";
 import { authedContext } from "../helpers/session";
 
 type CaseDetail = {
@@ -24,16 +25,25 @@ type AuditItem = { action: string; after: { case_id?: string; gmail_message_id?:
  * Polls the app's own audit trail for `gmail_poll`'s `reply_ingested` event on
  * this case — the API-observable proof that the real reply round-tripped into
  * `communications`, mirroring how the send half proves itself via case `state`.
+ *
+ * Queues `gmail_poll` itself each pass rather than waiting out worker.py's
+ * 2-minute schedule for it: same job, same handler, same assertion, minutes
+ * sooner. This used to default to a 240s budget under playwright.config.ts's
+ * 60s per-test cap, so it could never return — the test died by timeout on
+ * every run, and the retry then skipped at the AWAITING_APPROVAL guard, which
+ * Playwright reports as "flaky" and exits 0 on. It has never actually passed.
  */
 async function pollForReplyIngested(
   page: Page,
   caseId: string,
-  options: { timeoutMs?: number; intervalMs?: number },
+  seed: Seed,
+  options: { timeoutMs?: number; intervalMs?: number } = {},
 ): Promise<AuditItem | null> {
-  const timeoutMs = options.timeoutMs ?? 240_000;
-  const intervalMs = options.intervalMs ?? 10_000;
+  const timeoutMs = options.timeoutMs ?? 60_000;
+  const intervalMs = options.intervalMs ?? 5_000; // the worker's own pass; faster just queues duplicates
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    seed.job("gmail_poll");
     const { items } = await api<{ items: AuditItem[] }>(page, "/audit?entity_type=communication&limit=100");
     const found = items.find((item) => item.action === "reply_ingested" && item.after?.case_id === caseId);
     if (found) return found;
@@ -68,6 +78,14 @@ test.describe("email send loop against the real Gmail sandbox", () => {
   test("UI approve-send delivers to the test mailbox, and a reply round-trips back onto the case", async ({
     browser,
   }) => {
+    // The bug was never that the budgets were big — it was that they were
+    // bigger than the 60s cap they ran under, so neither poll could return.
+    // Real mail to Gmail can take a minute, so keep them generous and make the
+    // test timeout contain them: 90s arrival + 60s ingest + real UI/worker
+    // steps, with headroom. The happy path still finishes in well under a
+    // minute; what changes is that a slow round trip is now waited out and
+    // asserted rather than guaranteed to time out.
+    test.setTimeout(240_000);
     const caseId = process.env.E2E_GMAIL_CASE_ID;
     if (!caseId) {
       test.skip(
@@ -101,6 +119,15 @@ test.describe("email send loop against the real Gmail sandbox", () => {
     expect(probe.ok(), await probe.text()).toBe(true);
     const before = (await probe.json()) as CaseDetail;
     if (before.state !== "AWAITING_APPROVAL" || !before.draft) {
+      // On a RETRY this is not a missing prerequisite: the previous attempt
+      // already sent from this case and moved it to CONTACTED. Skipping here
+      // is what let a genuine failure report as "flaky" and exit 0, so this
+      // spec could never fail CI. Fail on the retry instead, and say why.
+      expect(
+        test.info().retry,
+        `case ${caseId} is ${before.state}, not AWAITING_APPROVAL — the previous attempt ` +
+          "consumed it. The real failure is in that attempt's output, above.",
+      ).toBe(0);
       test.skip(
         true,
         `SKIPPED — case ${caseId} is not AWAITING_APPROVAL with a draft (state: ${before.state})`,
@@ -120,7 +147,7 @@ test.describe("email send loop against the real Gmail sandbox", () => {
       .toBe("CONTACTED");
 
     // The product's own proof: the real message actually reached the mailbox.
-    const message = await pollForGmailMessage(invoiceNumber, { after: sentAfter });
+    const message = await pollForGmailMessage(invoiceNumber, { after: sentAfter, timeoutMs: 90_000 });
     expect(message, "expected the sent email to arrive in the test mailbox").not.toBeNull();
     expect(message?.subject).toContain(invoiceNumber);
 
@@ -135,15 +162,15 @@ test.describe("email send loop against the real Gmail sandbox", () => {
       `Thanks — we'll pay invoice ${invoiceNumber} by Friday.`,
     );
 
-    const managerContext = await authedContext(browser, "manager");
-    const managerPage = await managerContext.newPage();
-    await managerPage.goto("/");
-    const ingested = await pollForReplyIngested(managerPage, caseId, {});
+    // signedIn, not authedContext: Seed needs the tenant the API resolves for
+    // this user so it can queue gmail_poll against it.
+    const manager = await signedIn(browser, "manager");
+    const ingested = await pollForReplyIngested(manager.page, caseId, new Seed(manager.tenantId));
     expect(
       ingested,
       "expected the reply to be ingested onto the case within gmail_poll's window",
     ).not.toBeNull();
-    await managerContext.close();
+    await manager.context.close();
 
     await context.close();
   });

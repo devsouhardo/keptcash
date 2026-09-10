@@ -86,7 +86,7 @@ test.describe("mail loop via Nylas", () => {
         const job = sql(`select status || ': ' || coalesce(last_error, '') from jobs where kind = 'send_email' and payload->>'communication_id' = '${draftId}'`);
         if (job.startsWith("failed")) throw new Error(`send_email ${job}`);
         return null;
-      }, { timeout: MAIL_ARRIVAL_MS, intervals: [5_000], message: "waiting for the worker's send_email job" })
+      }, { timeout: MAIL_ARRIVAL_MS, intervals: [2_000], message: "waiting for the worker's send_email job" })
       .toBe("nylas");
     expect(sql(`select thread_id is not null from communications where id = '${draftId}'`)).toBe("t");
 
@@ -109,7 +109,7 @@ test.describe("mail loop via Nylas", () => {
         const inbound = items.find((c) => c.direction === "inbound");
         if (inbound) inboundId = inbound.id;
         return inbound?.id ?? null;
-      }, { timeout: INGEST_MS, intervals: [10_000], message: "waiting for nylas_poll to ingest the reply" })
+      }, { timeout: INGEST_MS, intervals: [2_000], message: "waiting for nylas_poll to ingest the reply" })
       .not.toBeNull();
     await page.goto(`/communications?case_id=${caseId}`);
     await expect(page.getByTestId(`direction-${inboundId}`)).toHaveText("Inbound");
@@ -124,7 +124,7 @@ test.describe("mail loop via Nylas", () => {
         const failure = sql(`select last_error from jobs where kind = 'classify_reply' and payload->>'communication_id' = '${inboundId}' and status = 'failed'`);
         if (failure) throw new Error(`classify_reply failed: ${failure}`);
         return null;
-      }, { timeout: CLASSIFY_MS, intervals: [5_000], message: "waiting for classify_reply" })
+      }, { timeout: CLASSIFY_MS, intervals: [2_000], message: "waiting for classify_reply" })
       .toBe("PAYMENT_SCHEDULED");
     await expect.poll(async () => (await api<CaseDetail>(page, `/cases/${caseId}`)).state, { timeout: 60_000 }).toBe("PROMISE_TO_PAY");
   });

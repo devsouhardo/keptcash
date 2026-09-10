@@ -20,7 +20,8 @@ import { Seed } from "../helpers/seed";
  */
 
 const JOB_MS = 120_000;
-const POLL = { timeout: JOB_MS, intervals: [2_000] };
+// 500ms: sampling lag on top of the worker's 5s pass, nothing more.
+const POLL = { timeout: JOB_MS, intervals: [500] };
 
 let staff: Signed;
 let manager: Signed;

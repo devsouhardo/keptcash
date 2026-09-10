@@ -84,7 +84,7 @@ test.describe("QuickBooks sandbox → sync → case → payment → closed", () 
           const mine = items.find((i) => i.number === stamp);
           if (mine) invoiceId = mine.id;
           return mine?.balance_cents ?? null;
-        }, { timeout: SYNC_MS, intervals: [5_000], message: "waiting for qbo_sync to import the invoice" })
+        }, { timeout: SYNC_MS, intervals: [2_000], message: "waiting for qbo_sync to import the invoice" })
         .toBe(amountCents);
       await page.goto(`/invoices/${invoiceId}`);
       await expect(page.getByRole("heading", { name: `Invoice ${stamp}` })).toBeVisible();
@@ -108,7 +108,7 @@ test.describe("QuickBooks sandbox → sync → case → payment → closed", () 
           const mine = items.find((c) => c.invoice.number === stamp);
           if (mine) caseId = mine.id;
           return mine?.state ?? null;
-        }, { timeout: JOB_MS, intervals: [3_000], message: "waiting for open_cases" })
+        }, { timeout: JOB_MS, intervals: [1_000], message: "waiting for open_cases" })
         .toBe("DIAGNOSING");
       await page.goto(`/cases/${caseId}`);
       await expect(page.getByRole("heading", { name: `Case ${stamp}` })).toBeVisible();
@@ -126,10 +126,10 @@ test.describe("QuickBooks sandbox → sync → case → payment → closed", () 
           const rows = sql(`select id from payments where tenant_id = '${s.tenantId}' and qbo_id = '${made.payment!.id}'`);
           paymentId = rows;
           return rows || null;
-        }, { timeout: SYNC_MS, intervals: [5_000], message: "waiting for qbo_sync to import the payment" })
+        }, { timeout: SYNC_MS, intervals: [2_000], message: "waiting for qbo_sync to import the payment" })
         .not.toBeNull();
       sql(`insert into jobs (tenant_id, kind, payload) values ('${s.tenantId}', 'match_payments', '{}')`);
-      await expect.poll(async () => (await api<CaseDetail>(page, `/cases/${caseId}`)).state, { timeout: JOB_MS, intervals: [3_000] }).toBe("CLOSED");
+      await expect.poll(async () => (await api<CaseDetail>(page, `/cases/${caseId}`)).state, { timeout: JOB_MS, intervals: [1_000] }).toBe("CLOSED");
       const closed = await api<CaseDetail>(page, `/cases/${caseId}`);
       expect(closed.invoice.balance_cents).toBe(0);
       const matched = (await auditFor(page, "payment", paymentId)).find((e) => e.action === "payment_matched");

@@ -186,7 +186,17 @@ async function signIn(browser: Browser, role: Role): Promise<void> {
 
 const inFlight = new Map<Role, Promise<void>>();
 
-export async function authedContext(browser: Browser, role: Role = "admin"): Promise<BrowserContext> {
+/**
+ * A signed-in context AND the warm-up page that proved the session works: the
+ * page is left on "/" with Clerk hydrated and a freshly minted `__session`
+ * cookie, so a caller that wants a page gets one without paying for a second
+ * render of the same screen. Callers that only want the context use
+ * `authedContext` below, which closes the page.
+ */
+export async function authedSession(
+  browser: Browser,
+  role: Role = "admin",
+): Promise<{ context: BrowserContext; page: Page }> {
   const statePath = authStatePath(role);
   if (!existsSync(statePath)) {
     let pending = inFlight.get(role);
@@ -203,10 +213,16 @@ export async function authedContext(browser: Browser, role: Role = "admin"): Pro
   // The saved `__session` JWT lives 60s. A spec whose first server render lands
   // near that edge gets a 401 from the API (Next still honours the cookie within
   // Clerk's skew allowance; python-jose allows none), so let the client SDK
-  // refresh the cookie before the spec sees the context.
+  // refresh the cookie here — before the spec drives this page or opens its own.
   const page = await context.newPage();
   await page.goto("/");
   await clerkToken(page);
+  return { context, page };
+}
+
+/** Just the context, for specs that open their own page on their own screen. */
+export async function authedContext(browser: Browser, role: Role = "admin"): Promise<BrowserContext> {
+  const { context, page } = await authedSession(browser, role);
   await page.close();
   return context;
 }

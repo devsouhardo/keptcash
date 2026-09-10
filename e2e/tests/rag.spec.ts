@@ -43,7 +43,7 @@ test.describe("documents → chunks → retrieval", () => {
     await expect
       .poll(() => Number(sql(`select count(*) from document_chunks where document_id = '${docId}'`)), {
         timeout: 3 * 60_000,
-        intervals: [5_000],
+        intervals: [1_000],
         message: `waiting for the vectorizer (scripts/dev-local.sh logs vectorizer); pending: ${sql("select coalesce(sum(pending_items),0) from ai.vectorizer_status")}`,
       })
       .toBeGreaterThan(0);

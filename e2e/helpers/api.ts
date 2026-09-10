@@ -1,6 +1,6 @@
 import { expect, type APIResponse, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { API_URL } from "./env";
-import { authedContext, clerkToken, type Role } from "./session";
+import { authedSession, clerkToken, type Role } from "./session";
 
 /**
  * The API half of every layered assertion: what the screen shows is checked
@@ -102,9 +102,9 @@ export type Signed = { context: BrowserContext; page: Page; tenantId: string; us
 
 /** A signed-in page plus the tenant/user the API resolves for it — never a hardcoded id. */
 export async function signedIn(browser: Browser, role: Role = "staff"): Promise<Signed> {
-  const context = await authedContext(browser, role);
-  const page = await context.newPage();
-  await page.goto("/");
+  // authedSession's warm-up page is already on "/" with Clerk hydrated and the
+  // cookie refreshed; a second render of the same screen bought nothing.
+  const { context, page } = await authedSession(browser, role);
   const me = await api<{ tenant_id: string; user_id: string }>(page, "/me");
   return { context, page, tenantId: me.tenant_id, userId: me.user_id };
 }
