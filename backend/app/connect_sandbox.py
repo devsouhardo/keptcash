@@ -202,28 +202,61 @@ def check_grants() -> int:
     return 1 if failures else 0
 
 
+def _existing_nylas_grant(client: httpx.Client, email: str) -> str | None:
+    """The grant_id of an already-provisioned Nylas grant for `email`, if any.
+
+    `create_agent_account`'s own comment (`connectors/nylas.py`) called
+    `/v3/connect/custom` "idempotent on retry", but three separate sandbox CI
+    runs with the same fixed `E2E_NYLAS_LOCAL_PART` each consumed a fresh
+    grant and hit the org's quota (#190) — that claim doesn't hold in
+    practice, so this looks the grant up first instead of trusting a repeat
+    POST to dedupe it. `email` and `grant_status` are both real server-side
+    filters on `GET /v3/grants` (confirmed live against the sandbox org),
+    so this is a narrow, cheap lookup rather than a full-list-and-filter.
+    """
+
+    grants = nylas._list_data(
+        client.get(
+            "/v3/grants", params={"email": email, "grant_status": "valid", "limit": 1}
+        ),
+        "grant lookup",
+    )
+    for grant in grants:
+        grant_id = grant.get("id") or grant.get("grant_id")
+        if isinstance(grant_id, str):
+            return grant_id
+    return None
+
+
 def connect_nylas(tenant_id: UUID) -> str:
-    """Create the sandbox's Nylas-hosted agent mailbox. Returns the email connected."""
+    """Reuse the sandbox's Nylas-hosted agent mailbox grant, creating it only
+    if none exists yet. Returns the email connected.
+    """
 
     local_part = os.environ.get("E2E_NYLAS_LOCAL_PART", "keptcash-e2e")
     email = f"{local_part}@{nylas._agent_domain()}"
     try:
         with nylas._client(timeout=60.0) as client:
-            data = nylas._data(
-                client.post(
-                    "/v3/connect/custom",
-                    json={
-                        "provider": "nylas",
-                        "name": "Accounts receivable",
-                        "settings": {"email": email},
-                    },
-                ),
-                "agent account creation",
-            )
+            grant_id = _existing_nylas_grant(client, email)
+            if grant_id is None:
+                data = nylas._data(
+                    client.post(
+                        "/v3/connect/custom",
+                        json={
+                            "provider": "nylas",
+                            "name": "Accounts receivable",
+                            "settings": {"email": email},
+                        },
+                    ),
+                    "agent account creation",
+                )
+                grant_id = data.get("id") or data.get("grant_id")
     except (OAuthConfigurationError, OAuthRequestError, httpx.HTTPError) as exc:
+        # A lookup failure hard-fails here rather than falling back to create:
+        # silently falling back is the exact behavior that burned through the
+        # org's grant quota in the first place (#190).
         raise SandboxConnectError(f"Nylas agent account creation failed: {exc}") from exc
 
-    grant_id = data.get("id") or data.get("grant_id")
     if not isinstance(grant_id, str):
         raise SandboxConnectError("Nylas agent account response omitted an id")
     grant = {"grant_id": grant_id, "email": email, "kind": "agent", "provider": "nylas"}

@@ -117,19 +117,22 @@ def _client(timeout: float = 15.0) -> httpx.Client:
     )
 
 
+def _error_detail(response: httpx.Response) -> str:
+    # Nylas explains 4xx in `error.message` (plan limits, bad settings);
+    # repeat it so the UI shows the reason, not just a status.
+    try:
+        message = response.json().get("error", {}).get("message")
+    except ValueError:
+        message = None
+    return f": {message}" if isinstance(message, str) and message else ""
+
+
 def _data(response: httpx.Response, operation: str) -> dict[str, Any]:
     """Unwrap Nylas's `{"request_id", "data": {...}}` envelope or raise."""
 
     if response.status_code >= 400:
-        # Nylas explains 4xx in `error.message` (plan limits, bad settings);
-        # repeat it so the UI shows the reason, not just a status.
-        try:
-            message = response.json().get("error", {}).get("message")
-        except ValueError:
-            message = None
-        detail = f": {message}" if isinstance(message, str) and message else ""
         raise NylasRequestError(
-            f"Nylas {operation} failed (status {response.status_code}){detail}"
+            f"Nylas {operation} failed (status {response.status_code}){_error_detail(response)}"
         )
     try:
         payload = response.json()
@@ -137,6 +140,27 @@ def _data(response: httpx.Response, operation: str) -> dict[str, Any]:
         raise NylasRequestError(f"Nylas {operation} returned invalid JSON") from exc
     data = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(data, dict):
+        raise NylasRequestError(f"Nylas {operation} returned an invalid payload")
+    return data
+
+
+def _list_data(response: httpx.Response, operation: str) -> list[dict[str, Any]]:
+    """Unwrap Nylas's `{"request_id", "data": [...]}` list envelope or raise.
+
+    List endpoints (e.g. `GET /v3/grants`) use the same envelope as every
+    other v3 call, but `data` is an array rather than a single object.
+    """
+
+    if response.status_code >= 400:
+        raise NylasRequestError(
+            f"Nylas {operation} failed (status {response.status_code}){_error_detail(response)}"
+        )
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise NylasRequestError(f"Nylas {operation} returned invalid JSON") from exc
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, list):
         raise NylasRequestError(f"Nylas {operation} returned an invalid payload")
     return data
 
@@ -301,9 +325,12 @@ def create_agent_account(
 
     try:
         email = f"{body.local_part}@{_agent_domain()}"
-        # Provisioning a mailbox can take a while; a timeout here left the grant
-        # created on Nylas's side but unsaved on ours (idempotent on retry: Nylas
-        # returns the existing grant for the same address).
+        # Provisioning a mailbox can take a while; a timeout here can leave the
+        # grant created on Nylas's side but unsaved on ours. This call is NOT
+        # idempotent in practice (#190: three sandbox CI runs with the same
+        # fixed address each consumed a fresh grant and hit the org's quota),
+        # so a retry after a timeout may need `connect_sandbox._existing_nylas_grant`-
+        # style find-before-create rather than trusting a second POST to dedupe.
         with _client(timeout=60.0) as client:
             data = _data(
                 client.post(

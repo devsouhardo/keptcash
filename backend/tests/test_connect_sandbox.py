@@ -86,9 +86,20 @@ def _token_transport(payload: dict[str, object]) -> httpx.MockTransport:
 
 
 def _nylas_transport(status: int, data: dict[str, object]) -> httpx.MockTransport:
-    """Nylas wraps every response in `{"request_id", "data": {...}}`."""
+    """Nylas wraps every response in `{"request_id", "data": ...}`.
 
-    return httpx.MockTransport(lambda request: httpx.Response(status, json={"data": data}))
+    `connect_nylas` looks up an existing grant (`GET /v3/grants`) before
+    creating one, so this answers that lookup with no matches — an empty
+    list envelope — and reserves `status`/`data` for the create call
+    (`POST /v3/connect/custom`), exactly as before this lookup existed.
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"data": []})
+        return httpx.Response(status, json={"data": data})
+
+    return httpx.MockTransport(handler)
 
 
 def _stored(tenant_id: UUID, provider: str) -> tuple[str, dict[str, object]]:
@@ -277,6 +288,105 @@ def test_connect_nylas_refuses_a_response_missing_a_grant_id(
         connect_sandbox.connect_nylas(dev_tenant)
 
     assert "omitted an id" in str(excinfo.value)
+
+
+def test_connect_nylas_reuses_an_existing_grant_for_the_target_email(
+    dev_tenant: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#190: three sandbox CI runs with the same fixed local_part each hit the
+    org's grant quota, contradicting `create_agent_account`'s "idempotent on
+    retry" comment. This is the fix — an existing grant is found and reused,
+    and no `POST /v3/connect/custom` (which would consume another grant slot)
+    is made at all.
+    """
+
+    from app import connect_sandbox
+
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.method)
+        if request.method == "GET":
+            assert request.url.params["email"] == "keptcash-e2e@agents.keptcash.test"
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "id": "grant-existing",
+                            "email": "keptcash-e2e@agents.keptcash.test",
+                            "grant_status": "valid",
+                        }
+                    ]
+                },
+            )
+        raise AssertionError("must not create a new grant when one already exists")
+
+    monkeypatch.setattr("app.connectors.nylas._http_transport", httpx.MockTransport(handler))
+
+    email = connect_sandbox.connect_nylas(dev_tenant)
+
+    assert email == "keptcash-e2e@agents.keptcash.test"
+    assert calls == ["GET"]
+    _status, tokens = _stored(dev_tenant, "nylas")
+    assert tokens["grant_id"] == "grant-existing"
+
+
+def test_connect_nylas_creates_when_no_existing_grant_is_found(
+    dev_tenant: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The lookup misses (empty list) → the create call still runs, same as
+    before this find-before-create lookup existed.
+    """
+
+    from app import connect_sandbox
+
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.method)
+        if request.method == "GET":
+            return httpx.Response(200, json={"data": []})
+        return httpx.Response(200, json={"data": {"id": "grant-fresh"}})
+
+    monkeypatch.setattr("app.connectors.nylas._http_transport", httpx.MockTransport(handler))
+
+    email = connect_sandbox.connect_nylas(dev_tenant)
+
+    assert calls == ["GET", "POST"]
+    assert email == "keptcash-e2e@agents.keptcash.test"
+    _status, tokens = _stored(dev_tenant, "nylas")
+    assert tokens["grant_id"] == "grant-fresh"
+
+
+def test_connect_nylas_refuses_when_the_grant_lookup_fails(
+    dev_tenant: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A broken lookup must hard-fail, not silently fall back to create:
+    falling back is the exact behavior that burned through the org's grant
+    quota in the first place (#190), so a lookup failure is treated the same
+    as a create failure — refused, nothing stored.
+    """
+
+    from app import connect_sandbox
+
+    monkeypatch.setattr(
+        "app.connectors.nylas._http_transport",
+        httpx.MockTransport(
+            lambda request: httpx.Response(500, json={"error": {"message": "internal error"}})
+        ),
+    )
+
+    with pytest.raises(connect_sandbox.SandboxConnectError) as excinfo:
+        connect_sandbox.connect_nylas(dev_tenant)
+
+    assert "internal error" in str(excinfo.value)
+    with admin_connection() as conn:
+        row = conn.execute(
+            "select 1 from integrations where tenant_id = %s and provider = 'nylas'",
+            (dev_tenant,),
+        ).fetchone()
+    assert row is None
 
 
 def test_connect_sandbox_names_the_missing_credential(
