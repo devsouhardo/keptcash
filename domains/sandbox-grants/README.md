@@ -21,6 +21,10 @@ round trip), different cadence (expiry-driven, not log-driven).
 
 ## Current focus
 
+The grant died a second time on 2026-09-13, same desync pattern as #201, this time blocking
+`services.spec.ts:77` on *every* PR and every push to `main` (not just one run) until re-minted —
+see backlog item below on why nothing self-heals this yet.
+
 Issue #201 (2026-09-10) found the real version of what #171 only suspected: `E2E_QBO_REFRESH_TOKEN`
 in Doppler genuinely went `invalid_grant`. Root cause is structural, not a one-off — the static
 Doppler secret (CI's bootstrap path) and the dev tenant's own DB-stored token (rotated by real
@@ -32,13 +36,15 @@ backlog.
 
 ## Backlog
 
-- [ ] Nothing keeps CI's static `E2E_QBO_REFRESH_TOKEN` and the live app's own rotating token in sync — either have a successful CI run write its rotated token back to Doppler, or accept this as periodic manual maintenance caught by `--check` (issue #201)
+- [ ] Nothing keeps CI's static `E2E_QBO_REFRESH_TOKEN` and the live app's own rotating token in sync — either have a successful CI run write its rotated token back to Doppler, or accept this as periodic manual maintenance caught by `--check` (issue #201, recurred 2026-09-13)
 - [ ] Nothing runs `--check` on a schedule, so the next lapse is still discovered by a red CI run — a monthly cron (or a nightly step that only warns) is the missing half
 - [ ] `--check` covers no Nylas grant because the dev tenant has none at all; `nylas-loop.spec.ts` has skipped in every run — issue #174
 - [ ] Google reports no refresh-token expiry, so Gmail's `--check` proves liveness but yields no countdown; find out whether that grant is in testing mode (7-day) or published — issue #175
 - [ ] Decide whether an expired grant should hard-fail `ci.yml`'s e2e job. Today `connect_sandbox` failure is swallowed by `|| echo "::warning::"`, but `services.spec.ts:77` already fails on the same condition, so the guard may be redundant
 - [ ] Integrations UI's Gmail card shows `ERROR` sync health even though `--check` reports the Gmail grant live — likely the same stale-DB-row-vs-live-grant mismatch QBO just had, unconfirmed (found while investigating #201)
-- [ ] Intuit's app config has no `http://localhost:8000/integrations/qbo/callback` registered as a redirect URI — a *real* new-consent round trip (if the live grant ever actually dies) fails at Intuit's screen with `invalid redirect_uri` until added in the Intuit developer dashboard (found while investigating #201)
+- [x] Intuit's app config had no `http://localhost:8000/integrations/qbo/callback` registered as a redirect URI — registered 2026-09-13 while re-minting the grant a second time; a real new-consent round trip now works locally
+- [ ] The local Postgres has a **duplicate `Dev Tenant` row** (two tenants named `Dev Tenant`, only one with any integrations) — confirmed real on 2026-09-13, not just theorized in #201. `connect_sandbox._dev_tenant()` refuses to guess when it sees >1 row by name, but ad hoc scripts/queries that pick the first match can silently target the empty one. Needs a real fix (unique constraint on tenant name, or a seed-idempotency bug) rather than continuing to work around it by hand
+- [ ] `scripts/dev-local.sh` hardcodes its tmux session name (`keptcash-dev`) and default `DB_PORT` (5433) with no per-worktree namespacing — colliding with any other Orca worktree that also runs `dev-local.sh` (observed 2026-09-13: an unrelated worktree's stale session was accidentally restarted/killed before this was noticed). At least one other loop has already worked around this by renaming its own session; worth a real fix (derive the session/port from the worktree path) rather than per-agent workarounds
 
 ## Evidence & analysis
 
@@ -80,3 +86,24 @@ green (`services.spec.ts:77`, `qbo-live.spec.ts:62`, `qbo-sync.spec.ts:37` all p
 failures). Surfaced but not fixed: a duplicate `Dev Tenant` row in the local persisted DB, the
 Gmail card's stale `ERROR` sync health, and a missing localhost redirect URI in Intuit's app
 config (all now backlog). Closed #201 same day with the full writeup.
+2026-09-13 | grant died again — `E2E_QBO_REFRESH_TOKEN` back to `invalid_grant`, red on
+`services.spec.ts:77` across every PR and every push to `main`. This time the local dev tenant's
+own DB had **no QBO connection to shortcut from** (fresh Postgres volume), so instead of the
+#201 DB-pull recipe, did a real OAuth consent round trip: registered the missing
+`http://localhost:8000/integrations/qbo/callback` redirect URI in Intuit's dashboard (closing that
+backlog item), connected QuickBooks through the local app's own Integrations screen as
+`admin@dev.example.com`, then pulled the freshly-stored `refresh_token`/`realm_id` out of the dev
+tenant's `integrations` row and pushed to Doppler as before. Confirmed the long-suspected
+**duplicate `Dev Tenant` row** for real this time — two tenants named `Dev Tenant`, only one
+holding any integrations; queried the wrong one first by picking a tenant-by-name match instead of
+using `connect_sandbox._dev_tenant()`'s own refuse-to-guess logic. `--check` → `+ qbo grant live,
+100 days left`; Doppler's GitHub sync pushed `E2E_QBO_REFRESH_TOKEN` automatically (confirmed via
+`gh secret list` timestamp). CI run 34738321054 confirmed the *Seed dev data + connect the
+sandboxes* step green again, but `qbo-live.spec.ts` — running for the first time in a while now
+that the grant works — surfaced an unrelated, previously-invisible bug in `qbo_sync`'s delta
+cursor (see [[qbo-sync]]'s Timeline, fixed by PR #222). Also surfaced, not yet fixed: multiple
+concurrent Orca worktrees collide on `scripts/dev-local.sh`'s hardcoded tmux session name
+(`keptcash-dev`) and default `DB_PORT` (5433) — an unrelated worktree's stale session was
+accidentally restarted/killed while working through this before the collision was noticed (its
+docker containers were untouched; low-stakes since that PR had already merged, but a real fix is
+still owed). No new PR for this loop itself — the fix landed in [[qbo-sync]]'s PR #222.

@@ -17,6 +17,22 @@ loop's #45 backlog line is handed off here. This loop exists because the QBO sur
 the rest of the backend does not: **its bugs are only reachable through real API calls.**
 
 ## Current focus
+
+**2026-09-13 — real bug found+fixed: `qbo_sync`'s delta cursor could permanently strand a
+just-created row.** Surfaced when [[sandbox-grants]] re-minted the QBO OAuth grant and
+`qbo-live.spec.ts` ran live for the first time in a while (it had been self-skipping with no
+grant): it timed out waiting 4 minutes for a brand-new sandbox invoice to sync. Root cause — QBO's
+query endpoint is eventually consistent, so a sync run right after the test's write can get an
+empty result; `_run_qbo_sync` advanced `integrations.last_sync_at` unconditionally even on that
+empty run, and every later `WHERE MetaData.LastUpdatedTime > cursor` delta query then permanently
+excluded the row (its real timestamp was already behind the advanced cursor). Fixed by querying
+with a 5-minute lookback behind the stored cursor (`QBO_SYNC_LOOKBACK`) instead of the exact value
+— upserts are already idempotent (`ON CONFLICT (tenant_id, qbo_id) DO UPDATE`), so re-covering the
+window on the next pass is safe and self-healing. TDD: new regression test reproduces the
+empty-then-visible race directly against a mocked QBO transport. Full writeup with CI artifact
+evidence: `evidence/qbo-live-root-cause.md`. PR #222, CI green including `qbo-live.spec.ts`
+(21.8s, down from a 4-minute timeout).
+
 #8 is complete — #44 and #45 both merged, parent closed. **#113 shipped** (PR #114, merged) —
 found by [[l3-conversation-engine]] while building #52/#53/#25: QBO customer sync never wrote
 `contacts`, so no case could pass any contact-based logic (send guard, bounce matching, reply
@@ -107,6 +123,15 @@ rule (`actor=system`) before the LLM path could ever run, on every real sandbox 
 of whether it actually carried a PO. `test_qbo_sync.py`/`test_reconstruction.py` mocks corrected to
 the real `CustomField` shape; added a negative test for a non-legacy `DefinitionId` being ignored.
 16/16 green, full suite 387 passed/4 skipped, ruff clean. Not yet committed.
+2026-09-13 | fixed `qbo_sync`'s delta-cursor eventual-consistency bug — full detail in Current
+focus. Added `QBO_SYNC_LOOKBACK = timedelta(minutes=5)`; the delta query now asks QBO for
+`LastUpdatedTime > (last_sync_at - lookback)` while the stored cursor itself stays uncapped.
+Dispatched via `/orchestration` (Codex): one worker investigated and wrote
+`evidence/qbo-live-root-cause.md`, a second implemented the fix TDD-first
+(`test_qbo_sync_overlap_recovers_row_hidden_on_first_delta_run`, fails pre-fix/passes post-fix).
+Verified independently before opening the PR: `pytest tests/test_qbo_sync.py -q` → 19 passed;
+worker additionally reported the full suite (427 passed/4 skipped) and ruff/lint-invariants clean.
+PR #222, CI green including the live `qbo-live.spec.ts` (21.8s) and `qbo-sync.spec.ts` (7.8s).
 2026-09-06 | #113 shipped — `_upsert_contact` reads QBO's `Customer.PrimaryEmailAddr`, writes a
 `contacts` row (`is_billing = true`) on an `ON CONFLICT (tenant_id, customer_id, email) DO UPDATE`
 that only ever refreshes `name` — `bounced_at` stays untouched across resync (proven directly: a

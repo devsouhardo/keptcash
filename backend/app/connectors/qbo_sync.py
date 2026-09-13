@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import quote
@@ -27,6 +27,9 @@ class QBOSyncError(QBORequestError):
 
 class QBORateLimitError(QBOSyncError):
     """Raised for QBO throttling so the worker queue can retry with backoff."""
+
+
+QBO_SYNC_LOOKBACK = timedelta(minutes=5)
 
 
 def decimal_to_cents(value: Decimal | int | str) -> int:
@@ -149,7 +152,10 @@ def _query(
         if entity == "Customer":
             query += " and Active in (true, false)"
     elif last_sync_at is not None:
-        qbo_timestamp = _qbo_time(last_sync_at)
+        # QBO's query endpoint is eventually consistent after writes. Re-read
+        # a small overlap so a successful empty run cannot strand a row whose
+        # LastUpdatedTime falls just before the bookkeeping cursor.
+        qbo_timestamp = _qbo_time(last_sync_at - QBO_SYNC_LOOKBACK)
         assert qbo_timestamp is not None
         query += f" where MetaData.LastUpdatedTime > '{qbo_timestamp}'"
     url = f"{qbo_api_base_url().rstrip('/')}/v3/company/{quote(realm_id, safe='')}/query"

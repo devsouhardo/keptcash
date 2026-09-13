@@ -56,9 +56,14 @@ fault detail, and a deliberate decision *not* to demote `qbo-live.spec.ts` to ni
 in the PR body. #190/#191 got real fixes (PR #196, PR #199), and verifying #196 surfaced one
 more finding, #197 (audit cursor pagination under concurrent writes), fixed via PR #198. All
 three closed 2026-09-10 (#190 after confirming its "delete stale grants" follow-up no longer
-applies — the org holds only 3 legitimate grants). Next: this domain has zero open issues;
-resume with a fresh baseline `e2e` run on `main` whenever there's reason to believe something's
-changed (new feature merged, dependency bump, etc.) rather than on a fixed cadence.
+applies — the org holds only 3 legitimate grants). This domain then sat at zero open issues until
+2026-09-13, when the 4 remaining `planned.spec.ts` fixmes (dashboard KPIs, flag-dispute UI,
+customer detail, notifications) were scoped into #202 (parent) with 7 sub-issues, #207-213 — see
+Backlog. **#202 is now closed too**, all 4 surfaces merged to `main`: #207→PR #216, #209→PR #217,
+#210→PR #215, #212→PR #218, #208→PR #219, #211→PR #221, #213→PR #220 (#211/#212 needed a manual
+close since their PRs didn't carry a `Closes #` keyword). This domain is back to zero open issues
+of its own. Next: resume fresh-baseline `e2e` runs on `main` whenever there's reason to believe
+something's changed (new feature merged, dependency bump, etc.) rather than on a fixed cadence.
 
 ## Backlog
 - [x] File issues for bucket A (the 5 always-failing tests) — #163 (parent) with sub-issues
@@ -157,6 +162,17 @@ changed (new feature merged, dependency bump, etc.) rather than on a fixed caden
 - [ ] `ci-secrets` (new sibling loop, opened by PR #181/#170) fixed the QBO-secrets-missing bucket-B
       symptom with a fail-fast preflight; its own backlog (Doppler→GH-Actions auto-sync cutover) is
       out of scope here but worth tracking from this domain too
+- [x] Track #202's 7 sub-issues (#207 dashboard-KPIs backend, #208 dashboard-KPIs frontend,
+      #209 flag-dispute UI, #210 customer-detail backend, #211 customer-detail frontend,
+      #212 notifications backend, #213 notifications frontend) through review, real-CI
+      verification, and merge — same pattern as buckets A/B/C. Wave 1 (#207/#209/#210/#212,
+      independent) dispatched as 4 parallel Sonnet-high-effort Orca workers, isolated top-level
+      worktrees, `run_53baecf156d7`; wave 2 (#208/#211/#213) dispatched as Codex workers once each
+      backend counterpart merged. All 7 merged 2026-09-13: #216/#217/#215/#218/#219/#221/#220.
+      Caught and fixed 2 defects before accepting completion — 3 wave-2 workers self-reported
+      done while the real e2e run/PR hadn't happened (new worktrees lacked a Doppler project
+      link), and one PR's evidence screenshots were referenced but never uploaded. Parent #202
+      and #211/#212 (needed a manual close, no `Closes #` keyword in their PRs) all closed.
 
 ### Bucket D — the suite's own trustworthiness (opened 2026-09-10)
 Not "is CI red" but "would CI even tell us". Three specs that cannot be trusted today, each a
@@ -399,3 +415,64 @@ main's own baseline" standard rather than green, because main itself was failing
 exhausted Gemini/Nylas quotas — which I caused by pushing four PRs concurrently while each still
 carried §17. Opened bucket D for the three remaining NON-quota failures and dispatched one agent
 per spec.
+2026-09-13 | issue filing (already done, tracked here) — the 4 remaining `planned.spec.ts` fixmes
+(dashboard live KPIs, flag-dispute UI, customer detail, in-app notifications) scoped into #202
+(parent) with 7 sub-issues #207-213, backend/frontend split, dependency order #207→#208, #209
+(independent), #210→#211, #212→#213. Started execution: wave 1 (#207/#209/#210/#212, mutually
+independent) dispatched as 4 parallel Sonnet-high-effort Orca workers (`run_53baecf156d7`), each
+in an isolated top-level worktree — avoids the real file-conflict risk of 3 backend tasks
+touching `main.py` and 4 frontend tasks touching `e2e/tests/planned.spec.ts` by giving each
+worker its own working tree rather than serializing. No AI attribution baked into every task
+spec; PRs held unmerged per standing preference. Wave 2 (#208/#211/#213) created as
+dependency-linked tasks, not yet dispatched — waiting on each backend counterpart's PR to be
+merged before starting the frontend half.
+2026-09-13 | wave 1 complete — all 4 workers reported `worker_done` (succeeded), each PR reviewed
+against its own scope before release: #207 → PR #216 (also updated 2 pre-existing `test_metrics.py`
+assertions that hard-pinned `/dashboard`'s old shape — additive-only, disclosed in the PR body,
+nothing weakened); #209 → PR #217 (CI green including `e2e`); #210 → PR #215 (evidence: real
+seeded customer, cross-tenant/unknown-id 404 both confirmed); #212 → PR #218 (wired `notify()`
+into `transition()`/cadence/qbo/gmail as scoped; nylas.py correctly left unwired — no existing
+error-recorder to hook, confirmed live rather than inventing one; also fixed a real
+teardown-ordering bug the new FK surfaced in 4 unrelated test fixtures, confirmed live and
+disclosed in the PR). All 4 PRs non-draft, unmerged, awaiting human review/merge. Wave 2
+(#208/#211/#213) stays queued until #207/#210/#212 are actually merged.
+2026-09-13 | wave 1 merged — CI-checked first: all 4 PRs' own targeted specs passed
+(`disputes.spec.ts` full, `planned.spec.ts:67` for #209); the one `e2e` failure common to all 4
+(`services.spec.ts:77`, `qbo must be connected for the dev tenant`) is a pre-existing
+CI-sandbox gap unrelated to any of the 4 changes, left for separate handling. Merged in order
+#216(#207)→#215(#210)→#217(#209)→#218(#212); #218 hit a real merge conflict in `main.py`'s
+import block (both #207 and #212 added a new import on the same line) since 3 backend PRs landed
+into the same file — resolved by hand in the worktree, reran the full backend suite (441 passed)
+before pushing and merging. Dispatched wave 2 (#208/#211/#213) as 3 Codex workers per updated
+preference (wave 1 used Sonnet-high-effort; wave 2 onward uses Codex), each a fresh top-level
+worktree off the now-updated `main`.
+2026-09-13 | wave 2 complete, with a real gotcha caught along the way — all 3 Codex workers
+(#208/#211/#213) initially self-reported `worker_done: succeeded` while their own summaries
+admitted the real e2e run never happened and no PR was opened, because new Orca worktrees don't
+inherit the main worktree's Doppler project/config link (Doppler's scope is bound to an absolute
+path, not the repo) — so `CLERK_PUBLISHABLE_KEY` etc. were unavailable in each fresh worktree.
+Caught by validating each `worker_done` against its issue's actual acceptance criteria instead of
+trusting the outcome label. Fixed by running `doppler setup --project keptcash --config dev
+--no-interactive` in each of the 3 worktrees, confirmed live (`doppler run -- printenv
+NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` returned a real key), then re-dispatched a follow-up task on
+each worker's *same terminal* (`worker-start --spec ... --terminal <handle> --worktree id:...`,
+since a completed Task can't be re-started directly) with explicit instructions to actually
+finish. All 3 came back genuinely done this time: #208 → PR #219, #211 → PR #221 (also caught its
+own port conflict and self-isolated onto 8101/independent ports), #213 → PR #220 (also self-fixed
+credentials and isolated onto 8100/3100). All non-draft, evidence embedded, scoped to their
+target files, not merged. #202's full 7-sub-issue split (#207-213) now has all 7 PRs open:
+#216(#207), #215(#210), #217(#209), #218(#212), #219(#208), #221(#211), #220(#213) — 4 already
+merged (#207/#209/#210/#212), 3 awaiting review (#208/#211/#213).
+2026-09-13 | #202 fully closed — CI-checked all 3 remaining PRs first: each PR's own targeted
+`planned.spec.ts` line passed for real (#219→line 53, #221→line 25, #220→line 80); the only `e2e`
+failure on all three is the same pre-existing `services.spec.ts:77` QBO-sandbox gap from wave 1,
+unrelated to any of these changes. One real defect caught before merging: PR #220's body
+referenced 3 evidence screenshots via `pr-evidence` release URLs that were never actually
+uploaded (confirmed 404 via authenticated `gh`, not just the private-repo curl false-negative) —
+the local files existed, the worker just never ran the upload. Fixed by uploading them directly
+and re-confirming via `gh release download`. Merged #219/#220/#221 (squash, no conflicts this
+time — unlike #218's, since none of the three touch the same file). #211 and #212 didn't
+auto-close (their PR bodies referenced the issue without a `Closes #` keyword) — closed both
+manually with resolution comments. Closed parent #202 with a summary linking all 7 PRs. All 4
+planned v1 surfaces (dashboard live KPIs, flag-dispute UI, customer detail, in-app notifications)
+are now built, merged, and live on `main`. This domain is back to zero open issues of its own.

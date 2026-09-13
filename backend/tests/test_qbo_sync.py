@@ -408,6 +408,88 @@ def test_qbo_sync_inserts_customers_and_invoices_and_is_idempotent(
     assert any("MetaData.LastUpdatedTime >" in query for query in state["queries"])
 
 
+def test_qbo_sync_overlap_recovers_row_hidden_on_first_delta_run(
+    qbo_sync_fixture: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A briefly invisible QBO row must be found after the cursor advances."""
+    from app.connectors import qbo_sync as qbo_sync_module
+
+    tenant_id = qbo_sync_fixture["tenant_id"]
+    customer = _customer()
+    invoice = _invoice()
+    for row in (customer, invoice):
+        row["MetaData"] = {"LastUpdatedTime": "2026-08-31T09:59:00Z"}
+    queries: list[str] = []
+    run_number = 0
+
+    def endpoint(request: httpx.Request) -> httpx.Response:
+        nonlocal run_number
+        query = request.url.params["query"]
+        queries.append(query)
+        entity = query.split("from ", 1)[1].split()[0]
+        if entity == "Customer":
+            run_number += 1
+        # QBO's first successful read misses records written just before it;
+        # subsequent reads expose them according to the requested timestamp.
+        if run_number == 1:
+            return _response(entity, [])
+        rows_by_entity = {
+            "Customer": [customer],
+            "Invoice": [invoice],
+            "Payment": [],
+            "CreditMemo": [],
+        }
+        rows = rows_by_entity[entity]
+        marker = "MetaData.LastUpdatedTime > '"
+        if marker in query:
+            threshold = datetime.strptime(
+                query.split(marker, 1)[1].split("'", 1)[0], "%Y-%m-%dT%H:%M:%SZ"
+            ).replace(tzinfo=UTC)
+            rows = [
+                row
+                for row in rows
+                if datetime.fromisoformat(
+                    str(row["MetaData"]["LastUpdatedTime"])
+                ).astimezone(UTC)
+                > threshold
+            ]
+        return _response(entity, rows)
+
+    class ClockDateTimeMeta(type):
+        def __instancecheck__(self, instance: object) -> bool:
+            return isinstance(instance, datetime)
+
+    class ClockDateTime(datetime, metaclass=ClockDateTimeMeta):
+        current = datetime(2026, 8, 31, 10, 0, tzinfo=UTC)
+
+        @classmethod
+        def now(cls, tz: Any = None) -> datetime:
+            return cls.current if tz is None else cls.current.astimezone(tz)
+
+    monkeypatch.setattr("app.connectors.qbo._http_transport", httpx.MockTransport(endpoint))
+    monkeypatch.setattr(qbo_sync_module, "datetime", ClockDateTime)
+
+    with tenant_connection(tenant_id) as conn:
+        qbo_sync_module.qbo_sync(conn, _job(tenant_id))
+
+    with admin_connection() as conn:
+        cursor = conn.execute(
+            "select last_sync_at from integrations where tenant_id = %s", (tenant_id,)
+        ).fetchone()
+    assert cursor == (ClockDateTime.current,)
+
+    ClockDateTime.current = datetime(2026, 8, 31, 10, 10, tzinfo=UTC)
+    with tenant_connection(tenant_id) as conn:
+        qbo_sync_module.qbo_sync(conn, _job(tenant_id))
+
+    with admin_connection() as conn:
+        recovered = conn.execute(
+            "select qbo_id from invoices where tenant_id = %s", (tenant_id,)
+        ).fetchall()
+    assert recovered == [("invoice-1",)]
+    assert "2026-08-31T09:55:00Z" in queries[4]
+
+
 def test_qbo_sync_updates_changed_balance_with_exact_cents(
     qbo_sync_fixture: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:

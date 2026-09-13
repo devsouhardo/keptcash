@@ -544,3 +544,33 @@ CI run https://github.com/ledgercross-team/ai-cash-recovery/actions/runs/3444063
 ## 2026-09-10 · CI wall-clock: 28 min to ~8 min, and §17 finally runs · #infra #ops
 What: acceptance.spec.ts ran 17.5 min on every PR (74% of e2e test time) while the nightly built to run it skipped in 10s, never once executing it. Tagged it @nightly, gave acceptance.yml the connect_sandbox step it lacked, overlapped ci.yml e2e setup (159s->75s), and cut redundant waits in the suite. Also fixed two quiet bugs: email-loop.spec.ts had never passed, and every CI run burned a Nylas grant.
 Refs: PRs #203 #204 #205 #206; [ci.yml](.github/workflows/ci.yml), [acceptance.yml](.github/workflows/acceptance.yml), [TESTING.md](docs/TESTING.md) (updated).
+
+## 2026-09-13 · #202 closed: all 4 planned v1 surfaces shipped · #e2e #frontend #backend
+What: the 4 remaining `planned.spec.ts` fixmes (dashboard live KPIs, flag-dispute UI, customer
+detail, in-app notifications) scoped into #202 with 7 sub-issues, dispatched as parallel
+Sonnet/Codex Orca workers in isolated worktrees (wave 1 backend+independent, wave 2 frontend
+gated on its backend counterpart merging), each TDD'd against its named spec line and verified
+against a real running stack with embedded evidence. Caught two real defects before accepting
+completion: 3 of the wave-2 workers initially self-reported `succeeded` while their own summaries
+admitted the real e2e run and PR never happened (new worktrees don't inherit Doppler's
+path-scoped project link) — fixed via `doppler setup` per worktree and a same-terminal follow-up
+dispatch; and one PR's embedded evidence images were never actually uploaded to the release
+(confirmed via authenticated `gh`, fixed by uploading them for real).
+Refs: PRs #216 #217 #215 #218 #219 #221 #220 (all merged); issues #207-213, #202 (closed);
+domains/e2e-ci-watch/README.md (updated).
+
+## 2026-09-13 · QBO grant re-minted again, then a real qbo_sync bug it had been hiding · #ops #backend
+What: `E2E_QBO_REFRESH_TOKEN` went `invalid_grant` again (same desync pattern as #201), red on
+`services.spec.ts:77` across every PR and every push to `main`. Re-minted via a real OAuth consent
+round trip this time (local dev tenant had no connection to shortcut from) — registered the
+missing Intuit redirect URI, connected QuickBooks locally, pulled the fresh `refresh_token` out of
+the dev tenant's `integrations` row, pushed to Doppler (GH secret auto-synced). That unblocked
+`qbo-live.spec.ts` to run live for the first time in a while, which then surfaced a real,
+previously-invisible bug: QBO's eventual consistency let a sync's cursor advance past a
+just-created invoice, permanently excluding it from every later delta query. Fixed with a 5-minute
+lookback window on the delta query (upserts already idempotent, so re-covering it is safe).
+Investigated and fixed via two `/orchestration` Codex workers (investigation, then a TDD
+implementation); independently reran the new test file myself before opening the PR.
+Refs: PR #222 (CI green, `qbo-live.spec.ts` 21.8s / `qbo-sync.spec.ts` 7.8s);
+evidence/qbo-live-root-cause.md (new); domains/sandbox-grants/README.md,
+domains/qbo-sync/README.md (both updated).
