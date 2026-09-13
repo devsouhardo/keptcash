@@ -11,6 +11,7 @@ from .connectors.nylas import router as nylas_router
 from .connectors.qbo import router as qbo_router
 from .db import db_ok
 from .metrics import DSO_PERIOD_DAYS, InvoiceRow, dashboard_metrics, ratio
+from .notifications import router as notifications_router
 from .routes.agent_runs import router as agent_runs_router
 from .routes.analytics import router as analytics_router
 from .routes.cases import router as cases_router
@@ -36,6 +37,7 @@ app.include_router(disputes_router)
 app.include_router(payments_router)
 app.include_router(analytics_router)
 app.include_router(agent_runs_router)
+app.include_router(notifications_router)
 
 
 @app.exception_handler(psycopg.DataError)

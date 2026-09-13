@@ -137,6 +137,7 @@ class Scenario:
                 conn.execute("alter table audit_log enable trigger audit_log_append_only")
             for table in (
                 "disputes",
+                "notifications",
                 "jobs",
                 "communications",
                 "collection_cases",

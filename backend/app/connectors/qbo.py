@@ -21,6 +21,7 @@ from psycopg.types.json import Jsonb
 
 from ..audit import audit
 from ..auth import CurrentUser, current_user, require_role
+from ..notifications import notify
 from ..queue import enqueue
 from ..tenancy import tenant_connection
 from .oauth import (
@@ -335,6 +336,7 @@ def _mark_refresh_failed(
             before={"provider": "qbo", "status": previous_status},
             after={"provider": "qbo", "status": "error"},
         )
+        notify(conn, tenant_id, "sync_error", {"provider": "qbo", "message": message})
 
 
 def qbo_access_token(tenant_id: UUID | str) -> str:

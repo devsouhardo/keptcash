@@ -106,8 +106,8 @@ class Scenario:
             finally:
                 conn.execute("alter table audit_log enable trigger audit_log_append_only")
             for table in (
-                "disputes", "jobs", "communications", "collection_cases", "invoices",
-                "contracts", "customers", "users", "roles",
+                "disputes", "notifications", "jobs", "communications", "collection_cases",
+                "invoices", "contracts", "customers", "users", "roles",
             ):
                 conn.execute(f"delete from {table} where tenant_id = %s", (self.tenant_id,))
             conn.execute("delete from tenants where id = %s", (self.tenant_id,))

@@ -88,6 +88,7 @@ def qbo_fixture(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, object]]:
             conn.execute("alter table audit_log enable trigger audit_log_append_only")
         conn.execute("delete from jobs where tenant_id = %s", (tenant_id,))
         conn.execute("delete from integrations where tenant_id = %s", (tenant_id,))
+        conn.execute("delete from notifications where tenant_id = %s", (tenant_id,))
         conn.execute("delete from users where tenant_id = %s", (tenant_id,))
         conn.execute("delete from roles where tenant_id = %s", (tenant_id,))
         conn.execute("delete from tenants where id = %s", (tenant_id,))

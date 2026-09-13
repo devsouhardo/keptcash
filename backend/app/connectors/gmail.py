@@ -27,6 +27,7 @@ from psycopg.types.json import Jsonb
 
 from ..audit import audit
 from ..auth import CurrentUser, require_role
+from ..notifications import notify
 from ..tenancy import tenant_connection
 from .oauth import (
     OAuthConfigurationError,
@@ -345,6 +346,7 @@ def _mark_refresh_failed(
             before={"provider": "gmail", "status": previous_status},
             after={"provider": "gmail", "status": "error"},
         )
+        notify(conn, tenant_id, "sync_error", {"provider": "gmail", "message": message})
 
 
 def gmail_access_token(tenant_id: UUID | str) -> str:

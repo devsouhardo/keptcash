@@ -16,6 +16,7 @@ from uuid import UUID
 import psycopg
 
 from ..audit import audit
+from ..notifications import notify
 from ..queue import Job, enqueue
 from .state import SYSTEM, Event, transition
 
@@ -319,6 +320,13 @@ def _execute_step(
             "collection_case",
             case_id,
             after={"flagged_manager_at": executed_at.isoformat()},
+        )
+        notify(
+            conn,
+            tenant_id,
+            "manager_flag",
+            {"case_id": str(case_id), "flagged_manager_at": executed_at.isoformat()},
+            case_id=case_id,
         )
         return
 

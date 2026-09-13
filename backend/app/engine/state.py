@@ -17,6 +17,7 @@ from uuid import UUID
 import psycopg
 
 from ..audit import audit
+from ..notifications import notify
 
 
 class Event(StrEnum):
@@ -108,11 +109,11 @@ def transition(
     """
 
     row = conn.execute(
-        "select state from collection_cases where id = %s for update", (case_id,)
+        "select state, tenant_id from collection_cases where id = %s for update", (case_id,)
     ).fetchone()
     if row is None:
         raise LookupError(f"collection case {case_id} not found")
-    current: str = row[0]
+    current, tenant_id = row
 
     nxt = TRANSITIONS.get((current, event))
     if nxt is None:
@@ -142,4 +143,8 @@ def transition(
         after={"state": nxt, "event": event.value},
         agent_run_id=agent_run_id,
     )
+
+    if nxt == "AWAITING_APPROVAL":
+        notify(conn, tenant_id, "approval_pending", {"case_id": str(case_id)}, case_id=case_id)
+
     return nxt
