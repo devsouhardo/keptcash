@@ -69,7 +69,6 @@ test.describe("planned v1 surfaces (fixme until built)", () => {
     const customer = seed.customer();
     const caseId = seed.case(seed.invoice(customer.id, { amountCents: 1_000, dueDaysAgo: 10 }).id, { state: "CONTACTED" });
 
-    test.fixme(true, "no 'Flag dispute' control exists on /cases/[id] yet; disputes.spec.ts covers the API path");
     await page.goto(`/cases/${caseId}`);
     await page.getByTestId("flag-dispute-button").click();
     await page.getByTestId("dispute-reason").fill("customer says the amount is wrong");

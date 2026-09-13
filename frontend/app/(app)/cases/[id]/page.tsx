@@ -10,6 +10,16 @@ import styles from "../cases.module.css";
 import { BLOCKER_MEANING, evidenceHref, formatConfidence } from "../format";
 import type { CaseDetail } from "../types";
 import { AgentActivity } from "./AgentActivity";
+import { FlagDispute } from "./FlagDispute";
+
+// Mirrors backend/app/auth.py's ROLE_RANKS — the UI must not offer an action
+// the API would reject, but the API is the actual enforcement point.
+const ROLE_RANKS: Record<string, number> = { staff: 10, manager: 20, admin: 30 };
+
+function roleRank(clerkRole: string | undefined): number {
+  if (!clerkRole) return 0;
+  return ROLE_RANKS[clerkRole.replace(/^org:/, "")] ?? 0;
+}
 
 export default async function CaseDetailPage({
   params,
@@ -37,6 +47,15 @@ export default async function CaseDetailPage({
     );
   }
 
+  let canFlagDispute = false;
+  try {
+    const me = await serverApiFetch<{ clerk_role: string }>("/me", getToken);
+    canFlagDispute = roleRank(me.clerk_role) >= ROLE_RANKS.staff;
+  } catch {
+    canFlagDispute = false;
+  }
+  const disputable = c.state !== "DISPUTED" && c.state !== "CLOSED";
+
   return (
     <main className="workspace">
       <header className="workspace-header">
@@ -44,6 +63,7 @@ export default async function CaseDetailPage({
           <h1>Case {c.invoice.number}</h1>
           <p>{c.customer.name}</p>
         </div>
+        {canFlagDispute && disputable && <FlagDispute caseId={id} />}
         <Link href="/cases">Back to cases</Link>
       </header>
 
