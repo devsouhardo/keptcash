@@ -33,7 +33,6 @@ test.describe("planned v1 surfaces (fixme until built)", () => {
     seed.promise(caseId, { amountCents: 10_000, promisedDate: "2026-12-01", sourceCommunicationId: reply });
     seed.promise(caseId, { amountCents: 10_000, promisedDate: "2026-01-01", sourceCommunicationId: reply, status: "broken" });
 
-    test.fixme(true, "GET /customers/{id} and /customers/[id] are not built yet (planning pack §5 'Customer detail', §9)");
     const res = await apiRequest(page, "GET", `/customers/${customer.id}`);
     expect(res.status()).toBe(200);
     const detail = (await res.json()) as {
