@@ -179,6 +179,10 @@ def test_zero_invoice_tenant_returns_the_full_shape_with_zeros() -> None:
         "aging_buckets": {"0-30": 0, "31-60": 0, "61-90": 0, "90+": 0},
         "recovered_cents": 0,
         "dso_days": 0.0,
+        "active_cases": 0,
+        "open_promises": 0,
+        "drafts_awaiting_send": 0,
+        "recovery_rate": 0.0,
         "as_of": "2026-09-01",
     }
 
@@ -279,6 +283,10 @@ def test_dashboard_endpoint_returns_the_documented_shape_for_a_tenant() -> None:
             "aging_buckets",
             "recovered_cents",
             "dso_days",
+            "active_cases",
+            "open_promises",
+            "drafts_awaiting_send",
+            "recovery_rate",
             "as_of",
         }
         assert body["total_ar_cents"] == 250000
@@ -286,6 +294,11 @@ def test_dashboard_endpoint_returns_the_documented_shape_for_a_tenant() -> None:
         assert body["current_cents"] == 0
         assert body["aging_buckets"]["31-60"] == 250000
         assert body["recovered_cents"] == 0
+        # No collection case for this tenant's invoice: every §207 tile is zero.
+        assert body["active_cases"] == 0
+        assert body["open_promises"] == 0
+        assert body["drafts_awaiting_send"] == 0
+        assert body["recovery_rate"] == 0.0
     finally:
         app.dependency_overrides.pop(current_user, None)
         with admin_connection() as conn:

@@ -10,7 +10,7 @@ from .connectors.gmail import router as gmail_router
 from .connectors.nylas import router as nylas_router
 from .connectors.qbo import router as qbo_router
 from .db import db_ok
-from .metrics import DSO_PERIOD_DAYS, InvoiceRow, dashboard_metrics
+from .metrics import DSO_PERIOD_DAYS, InvoiceRow, dashboard_metrics, ratio
 from .routes.agent_runs import router as agent_runs_router
 from .routes.analytics import router as analytics_router
 from .routes.cases import router as cases_router
@@ -90,6 +90,32 @@ def dashboard(user: CurrentUser = Depends(current_user)) -> dict:  # noqa: B008
             "select coalesce(sum(recovered_cents), 0) from collection_cases where tenant_id = %s",
             (user.tenant_id,),
         ).fetchone()
+        active_cases = conn.execute(
+            "select count(*) from collection_cases where tenant_id = %s and state != 'CLOSED'",
+            (user.tenant_id,),
+        ).fetchone()
+        drafts_awaiting_send = conn.execute(
+            """
+            select count(*) from collection_cases
+            where tenant_id = %s and state = 'AWAITING_APPROVAL'
+            """,
+            (user.tenant_id,),
+        ).fetchone()
+        open_promises = conn.execute(
+            "select count(*) from promises_to_pay where tenant_id = %s and status = 'open'",
+            (user.tenant_id,),
+        ).fetchone()
+        # Same query shape as routes/analytics.py's recovery_rate — one
+        # definition of "worked", never two.
+        recovered_worked = conn.execute(
+            """
+            select coalesce(sum(cc.recovered_cents), 0), coalesce(sum(i.amount_cents), 0)
+            from collection_cases cc
+            join invoices i on i.id = cc.invoice_id and i.tenant_id = cc.tenant_id
+            where cc.tenant_id = %s
+            """,
+            (user.tenant_id,),
+        ).fetchone()
 
     invoices = [
         InvoiceRow(
@@ -100,6 +126,14 @@ def dashboard(user: CurrentUser = Depends(current_user)) -> dict:  # noqa: B008
         )
         for amount_cents, balance_cents, issued_date, due_date in rows
     ]
+    recovered_sum, worked_sum = recovered_worked or (0, 0)
     return dashboard_metrics(
-        invoices, [], as_of=as_of, recovered_cents=int(recovered[0]) if recovered else 0
+        invoices,
+        [],
+        as_of=as_of,
+        recovered_cents=int(recovered[0]) if recovered else 0,
+        active_cases=int(active_cases[0]) if active_cases else 0,
+        open_promises=int(open_promises[0]) if open_promises else 0,
+        drafts_awaiting_send=int(drafts_awaiting_send[0]) if drafts_awaiting_send else 0,
+        recovery_rate=ratio(int(recovered_sum), int(worked_sum)),
     )

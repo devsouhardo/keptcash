@@ -244,11 +244,20 @@ def dashboard_metrics(
     as_of: date,
     period_days: int = DSO_PERIOD_DAYS,
     recovered_cents: int = 0,
+    active_cases: int = 0,
+    open_promises: int = 0,
+    drafts_awaiting_send: int = 0,
+    recovery_rate: float = 0.0,
 ) -> dict[str, Any]:
     """Compose the full `GET /dashboard` payload from the functions above.
 
     ``recovered_cents`` is the tenant's stored per-case sum (see the function
     of that name above for why it is not derived from ``payments``).
+    ``active_cases``, ``open_promises``, ``drafts_awaiting_send`` and
+    ``recovery_rate`` are plain tenant-scoped counts/ratio the route fetches;
+    ``recovery_rate`` in particular is the same ``ratio()`` call over the same
+    ``recovered``/``worked`` query `routes/analytics.py` already runs, so the
+    two endpoints never disagree about what recovery rate means.
     """
 
     return {
@@ -258,5 +267,9 @@ def dashboard_metrics(
         "aging_buckets": aging_buckets(invoices, as_of),
         "recovered_cents": recovered_cents,
         "dso_days": dso_days(invoices, as_of, period_days),
+        "active_cases": active_cases,
+        "open_promises": open_promises,
+        "drafts_awaiting_send": drafts_awaiting_send,
+        "recovery_rate": recovery_rate,
         "as_of": as_of.isoformat(),
     }
