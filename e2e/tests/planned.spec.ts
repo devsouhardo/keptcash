@@ -1,5 +1,6 @@
 import { expect, test } from "../helpers/test";
 import { api, apiRequest, signedIn, usd, type CaseDetail, type Signed } from "../helpers/api";
+import { sql } from "../helpers/db";
 import { Seed } from "../helpers/seed";
 
 /**
@@ -77,8 +78,50 @@ test.describe("planned v1 surfaces (fixme until built)", () => {
 
   test("notifications: approval_pending, manager_flag and sync_error reach the user in-app (§8 Notification)", async () => {
     const { page } = s;
-    test.fixme(true, "no notifications API or screen exists yet (schema table only)");
-    const res = await apiRequest(page, "GET", "/notifications");
-    expect(res.status()).toBe(200);
+    const marker = seed.tag();
+    const notificationId = sql(
+      `insert into notifications (tenant_id, user_id, kind, payload)
+       values ('${s.tenantId}', '${s.userId}', 'sync_error',
+               '{"provider":"qbo","message":"${marker}"}'::jsonb)
+       returning id`,
+    );
+
+    try {
+      const res = await apiRequest(page, "GET", "/notifications");
+      expect(res.status()).toBe(200);
+      const body = (await res.json()) as {
+        items: Array<{
+          id: string;
+          kind: string;
+          payload: Record<string, unknown>;
+          read_at: string | null;
+        }>;
+        next_cursor: string | null;
+      };
+      const seeded = body.items.find((item) => item.id === notificationId);
+      expect(seeded).toMatchObject({
+        kind: "sync_error",
+        payload: { provider: "qbo", message: marker },
+        read_at: null,
+      });
+      const unreadCount = body.items.filter((item) => item.read_at === null).length;
+
+      await page.goto("/");
+      const bell = page.getByTestId("notifications-bell");
+      await expect(bell).toBeVisible();
+      await expect(page.getByTestId("notifications-unread-count")).toHaveText(String(unreadCount));
+      await bell.click();
+
+      const panel = page.getByTestId("notifications-panel");
+      await expect(panel).toBeVisible();
+      await expect(panel).toContainText("sync error");
+      await expect(panel).toContainText(marker);
+
+      await panel.getByTestId(`notification-${notificationId}`).getByRole("button", { name: /mark read/i }).click();
+      await expect(page.getByTestId("notifications-unread-count")).toHaveText(String(unreadCount - 1));
+      await expect(panel.getByTestId(`notification-${notificationId}`)).toHaveAttribute("data-read", "true");
+    } finally {
+      sql(`delete from notifications where tenant_id = '${s.tenantId}' and id = '${notificationId}'`);
+    }
   });
 });

@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { MfaRequiredError } from "@/lib/api";
 import { serverApiFetch } from "@/lib/api-server";
+import { Notifications } from "./Notifications";
 
 const navigation = [
   ["Dashboard", "/"],
@@ -92,6 +93,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         </aside>
         <div className="main-content">
           <header className="topbar">
+            <Notifications />
             <OrganizationSwitcher hidePersonal />
             <UserButton />
           </header>
