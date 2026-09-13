@@ -56,7 +56,6 @@ test.describe("planned v1 surfaces (fixme until built)", () => {
     const invoice = seed.invoice(customer.id, { amountCents: 1_000, dueDaysAgo: 10 });
     seed.communication(seed.case(invoice.id, { state: "AWAITING_APPROVAL" }), { direction: "outbound", draftBody: "Subject: d\n\nd" });
 
-    test.fixme(true, "the dashboard renders these four as '—' placeholders; GET /dashboard does not return them yet");
     const metrics = await api<{ active_cases: number; open_promises: number; drafts_awaiting_send: number; recovery_rate: number }>(page, "/dashboard");
     expect(metrics.drafts_awaiting_send).toBeGreaterThanOrEqual(1);
     await page.goto("/");

@@ -23,21 +23,19 @@ type DashboardMetrics = {
   aging_buckets: AgingBuckets;
   recovered_cents: number;
   dso_days: number;
+  active_cases: number;
+  open_promises: number;
+  drafts_awaiting_send: number;
+  recovery_rate: number;
   as_of: string;
 };
 
 const BUCKET_LABELS: Array<keyof AgingBuckets> = ["0-30", "31-60", "61-90", "90+"];
 
-// Fields the planning pack lists for this screen but whose data lands with a
-// later issue (recovery-rate attribution is #32; cases/promises/drafts have
-// their own tables still to come). They render as placeholders, never as a
-// fabricated number, and never get silently dropped from the layout.
-const PENDING_METRICS = [
-  ["Recovery rate", "—"],
-  ["Active cases", "—"],
-  ["Open promises", "—"],
-  ["Drafts awaiting send", "—"],
-] as const;
+/** Rates arrive as 0..1 (see backend metrics.ratio); one decimal is exact. */
+function formatRate(rate: number): string {
+  return `${(rate * 100).toFixed(1)}%`;
+}
 
 export default async function DashboardPage() {
   const { getToken } = await auth();
@@ -114,12 +112,22 @@ export default async function DashboardPage() {
               <dt>DSO</dt>
               <dd data-testid="kpi-dso">{metrics.dso_days} days</dd>
             </div>
-            {PENDING_METRICS.map(([label, value]) => (
-              <div className="metric" key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
+            <div className="metric">
+              <dt>Recovery rate</dt>
+              <dd data-testid="kpi-recovery-rate">{formatRate(metrics.recovery_rate)}</dd>
+            </div>
+            <div className="metric">
+              <dt>Active cases</dt>
+              <dd data-testid="kpi-active-cases">{metrics.active_cases}</dd>
+            </div>
+            <div className="metric">
+              <dt>Open promises</dt>
+              <dd data-testid="kpi-open-promises">{metrics.open_promises}</dd>
+            </div>
+            <div className="metric">
+              <dt>Drafts awaiting send</dt>
+              <dd data-testid="kpi-drafts-awaiting">{metrics.drafts_awaiting_send}</dd>
+            </div>
           </dl>
 
           <section aria-label="Aging buckets" style={{ marginTop: 28 }}>
