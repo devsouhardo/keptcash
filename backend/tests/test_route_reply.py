@@ -64,9 +64,9 @@ ROUTING_SPEC = (
     RoutingRow("REQUEST_FOR_DOCUMENT", "DIAGNOSING", "diagnose_case"),
     RoutingRow("DISPUTE", "CONTACTED", "flag_dispute"),
     RoutingRow("WRONG_CONTACT", "DIAGNOSING", "draft_email", note=True, alternate_contact=True),
-    RoutingRow("NEEDS_APPROVAL", "CONTACTED", schedule_delta=timedelta(days=3)),
+    RoutingRow("NEEDS_APPROVAL", "CONTACTED", note=True, schedule_delta=timedelta(days=3)),
     RoutingRow("REFUSAL_TO_PAY", "HUMAN_REVIEW"),
-    RoutingRow("PAYMENT_PROBLEM", "HUMAN_REVIEW"),
+    RoutingRow("PAYMENT_PROBLEM", "HUMAN_REVIEW", note=True),
     RoutingRow("GENERAL_QUERY", "DIAGNOSING", "diagnose_case"),
     RoutingRow("OUT_OF_OFFICE", "CONTACTED", return_date=date(2035, 1, 15)),
     RoutingRow("UNKNOWN", "HUMAN_REVIEW"),
@@ -238,6 +238,59 @@ def _routing_audit(s: Scenario) -> dict[str, object]:
     return rows[0][0]
 
 
+def _blocker_diagnosis(s: Scenario) -> tuple[str | None, float | None, list[dict[str, object]]]:
+    with admin_connection() as conn:
+        row = conn.execute(
+            """
+            select blocker_type, blocker_confidence, evidence
+            from collection_cases
+            where id = %s and tenant_id = %s
+            """,
+            (s.case_id, s.tenant_id),
+        ).fetchone()
+    assert row is not None
+    return row
+
+
+def _case_diagnosis_audit(s: Scenario) -> dict[str, object]:
+    with admin_connection() as conn:
+        rows = conn.execute(
+            """
+            select actor_type, action, entity_type, entity_id, after
+            from audit_log
+            where tenant_id = %s and action = 'case_diagnosed'
+              and entity_type = 'collection_case' and entity_id = %s
+            order by id
+            """,
+            (s.tenant_id, s.case_id),
+        ).fetchall()
+    assert len(rows) == 1
+    actor_type, action, entity_type, entity_id, after = rows[0]
+    return {
+        "actor_type": actor_type,
+        "action": action,
+        "entity_type": entity_type,
+        "entity_id": str(entity_id),
+        "after": after,
+    }
+
+
+def _reply_diagnosis(blocker_type: str, scenario: Scenario, label: str) -> dict[str, object]:
+    return {
+        "blocker_type": blocker_type,
+        "blocker_confidence": 1.0,
+        "evidence": [
+            {
+                "entity": "communication",
+                "id": str(scenario.communication_id),
+                "field": "classification",
+                "note": f"reply classified {label}",
+            }
+        ],
+        "method": "reply_label",
+    }
+
+
 @pytest.mark.parametrize("row", ROUTING_SPEC, ids=lambda row: row.label.lower())
 def test_every_label_routes_per_the_table(scenario: Scenario, row: RoutingRow) -> None:
     if row.alternate_contact:
@@ -371,6 +424,27 @@ def test_default_approval_wait_is_seven_days(scenario: Scenario) -> None:
     assert _next_touch(scenario) == scenario.next_touch + timedelta(days=7)
 
 
+def test_needs_approval_defers_and_records_approval_stuck(scenario: Scenario) -> None:
+    _run(scenario, "NEEDS_APPROVAL")
+
+    assert _state(scenario) == "CONTACTED"
+    assert _next_touch(scenario) == scenario.next_touch + timedelta(days=3)
+    assert _jobs(scenario) == []
+    expected = _reply_diagnosis("approval_stuck", scenario, "NEEDS_APPROVAL")
+    assert _blocker_diagnosis(scenario) == (
+        "approval_stuck",
+        1.0,
+        expected["evidence"],
+    )
+    assert _case_diagnosis_audit(scenario) == {
+        "actor_type": "system",
+        "action": "case_diagnosed",
+        "entity_type": "collection_case",
+        "entity_id": str(scenario.case_id),
+        "after": expected,
+    }
+
+
 def test_tenant_confidence_floor_is_respected(scenario: Scenario) -> None:
     with admin_connection() as conn:
         conn.execute(
@@ -383,6 +457,23 @@ def test_tenant_confidence_floor_is_respected(scenario: Scenario) -> None:
     assert _state(scenario) == "HUMAN_REVIEW"
     assert _evidence(scenario) == []
     assert _routing_audit(scenario)["confidence_floor"] == pytest.approx(0.95)
+
+
+def test_payment_problem_escalates_and_records_cashflow(scenario: Scenario) -> None:
+    _run(scenario, "PAYMENT_PROBLEM")
+
+    assert _state(scenario) == "HUMAN_REVIEW"
+    assert _next_touch(scenario) == scenario.next_touch
+    assert _jobs(scenario) == []
+    expected = _reply_diagnosis("cashflow", scenario, "PAYMENT_PROBLEM")
+    assert _blocker_diagnosis(scenario) == ("cashflow", 1.0, expected["evidence"])
+    assert _case_diagnosis_audit(scenario) == {
+        "actor_type": "system",
+        "action": "case_diagnosed",
+        "entity_type": "collection_case",
+        "entity_id": str(scenario.case_id),
+        "after": expected,
+    }
 
 
 def test_unknown_label_string_escalates(scenario: Scenario) -> None:

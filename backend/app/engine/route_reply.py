@@ -98,6 +98,39 @@ def _set_next_touch(context: RouteContext, action_id: UUID, scheduled_for: datet
     )
 
 
+def _record_reply_diagnosis(context: RouteContext, blocker_type: str, note: str) -> None:
+    evidence = [
+        {
+            "entity": "communication",
+            "id": str(context.communication_id),
+            "field": "classification",
+            "note": note,
+        }
+    ]
+    context.conn.execute(
+        """
+        update collection_cases
+        set blocker_type = %s, blocker_confidence = %s, evidence = %s
+        where id = %s and tenant_id = %s
+        """,
+        (blocker_type, 1.0, Jsonb(evidence), context.case_id, context.tenant_id),
+    )
+    audit(
+        context.conn,
+        "system",
+        None,
+        "case_diagnosed",
+        "collection_case",
+        context.case_id,
+        after={
+            "blocker_type": blocker_type,
+            "blocker_confidence": 1.0,
+            "evidence": evidence,
+            "method": "reply_label",
+        },
+    )
+
+
 def _note_payment(context: RouteContext) -> str:
     _append_note(context, "customer reports payment; awaiting ledger match")
     return "note_payment_confirmed"
@@ -181,12 +214,26 @@ def _defer_approval(context: RouteContext) -> str:
             DEFAULT_APPROVAL_WAIT_DAYS,
         )
         _set_next_touch(context, touch[0], touch[1] + timedelta(days=days))
+    _record_reply_diagnosis(
+        context,
+        "approval_stuck",
+        "reply classified NEEDS_APPROVAL",
+    )
     return "defer_for_customer_approval"
 
 
 def _escalate(context: RouteContext) -> str:
     transition(context.conn, context.case_id, Event.ESCALATE, actor=SYSTEM)
     return "escalate"
+
+
+def _payment_problem(context: RouteContext) -> str:
+    _record_reply_diagnosis(
+        context,
+        "cashflow",
+        "reply classified PAYMENT_PROBLEM",
+    )
+    return _escalate(context)
 
 
 def _defer_out_of_office(context: RouteContext) -> str:
@@ -222,7 +269,7 @@ ACTIONS: dict[str, Action] = {
     "WRONG_CONTACT": _wrong_contact,
     "NEEDS_APPROVAL": _defer_approval,
     "REFUSAL_TO_PAY": _escalate,
-    "PAYMENT_PROBLEM": _escalate,
+    "PAYMENT_PROBLEM": _payment_problem,
     "GENERAL_QUERY": _diagnose_with_context,
     "OUT_OF_OFFICE": _defer_out_of_office,
     "UNKNOWN": _escalate,
