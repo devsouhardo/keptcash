@@ -6,7 +6,8 @@ a message and its attachment bytes. The row, the attachment ingestion, the
 every mailbox provider, so there is exactly one implementation of them.
 
 The message body is stored as untrusted data (golden rule 6): nothing here
-interprets it; classification (#26) quotes it into a prompt as data only.
+interprets it; classification (#26) and diagnosis quote it into prompts as
+untrusted data only.
 """
 
 from __future__ import annotations
@@ -76,8 +77,16 @@ def store_inbound(
     assert row is not None
     comm_id: UUID = row[0]
 
+    customer_id = customer_for_case(conn, tenant_id, case_id)
+    conn.execute(
+        """
+        insert into documents (tenant_id, customer_id, case_id, source, content)
+        values (%s, %s, %s, 'email_body', %s)
+        """,
+        (tenant_id, customer_id, case_id, body),
+    )
+
     if attachments:
-        customer_id = customer_for_case(conn, tenant_id, case_id)
         for filename, blob in attachments:
             if blob is not None:
                 ingest_attachment(conn, tenant_id, customer_id, case_id, filename, blob)

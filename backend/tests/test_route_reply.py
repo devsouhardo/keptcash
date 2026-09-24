@@ -275,11 +275,7 @@ def test_every_label_routes_per_the_table(scenario: Scenario, row: RoutingRow) -
         assert jobs == [
             (
                 "diagnose_case",
-                {
-                    "case_id": str(scenario.case_id),
-                    "communication_id": str(scenario.communication_id),
-                    "context": extracted,
-                },
+                {"case_id": str(scenario.case_id)},
             )
         ]
     elif row.job_kind == "flag_dispute":

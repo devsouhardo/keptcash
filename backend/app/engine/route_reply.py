@@ -119,14 +119,12 @@ def _record_promise(context: RouteContext) -> str:
 
 def _diagnose_with_context(context: RouteContext) -> str:
     transition(context.conn, context.case_id, Event.RETRY, actor=SYSTEM)
+    # Diagnosis reads the case-scoped email_body document, so the classifier's
+    # communication id and extracted fields are not needed in this job.
     enqueue(
         context.conn,
         "diagnose_case",
-        {
-            "case_id": str(context.case_id),
-            "communication_id": str(context.communication_id),
-            "context": context.extracted,
-        },
+        {"case_id": str(context.case_id)},
         context.tenant_id,
     )
     return "enqueue_diagnose_case"
