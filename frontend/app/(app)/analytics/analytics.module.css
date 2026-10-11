@@ -1,75 +1,83 @@
 .headline {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1px;
-  margin: 28px 0 0;
-  border: 1px solid #242424;
-  background: #242424;
+  margin: 0 0 34px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 
 .headline > div {
-  background: #000;
-  padding: 18px;
+  border-left: 1px solid var(--line);
+  padding: 16px 20px;
+}
+
+.headline > div:first-child {
+  border-left: 0;
+  padding-left: 0;
 }
 
 .headline dt {
-  color: #a4a4a4;
-  font-size: 13px;
+  color: var(--fg-3);
+  font-size: 12px;
 }
 
 .headline dd {
-  margin: 12px 0 0;
-  font-size: 24px;
-  font-variant-numeric: tabular-nums;
+  margin: 6px 0 0;
+  font: 500 30px/1.1 var(--mono);
+  letter-spacing: -0.03em;
 }
 
 .meaning {
   margin: 6px 0 0;
+  color: var(--fg-3);
   font-size: 12px;
-  color: #a4a4a4;
 }
 
 .grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 32px;
-  margin-top: 32px;
+  gap: 40px;
 }
 
 .series {
   display: grid;
   grid-template-columns: max-content max-content minmax(0, 1fr);
-  column-gap: 12px;
-  align-items: center;
   align-content: start;
+  align-items: center;
+  column-gap: 14px;
   min-width: 0;
 }
 
 .sectionTitle {
   grid-column: 1 / -1;
   margin: 0 0 10px;
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #a4a4a4;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 /* Rows are `display: contents` so every column lines up across the section. */
 .row {
   display: contents;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  text-decoration: none;
 }
 
 .row > span {
+  border-bottom: 1px solid #111;
   padding: 6px 0;
-  border-bottom: 1px solid #161616;
+}
+
+a.row:hover > span {
+  border-bottom-color: var(--hue);
 }
 
 .label {
-  color: #a4a4a4;
+  color: var(--fg-2);
   white-space: nowrap;
+}
+
+a.row .label {
+  color: var(--hue);
 }
 
 .value {
@@ -77,7 +85,6 @@
   white-space: nowrap;
 }
 
-/* Bars reinforce the numbers beside them: plain divs, width set inline, no motion. */
 .bar {
   display: block;
   height: 8px;
@@ -89,7 +96,8 @@
 .fill {
   display: block;
   height: 100%;
-  background: #fff;
+  border-radius: 1px;
+  background: var(--hue);
 }
 
 @media (max-width: 1100px) {

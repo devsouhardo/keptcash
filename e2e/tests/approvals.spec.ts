@@ -96,6 +96,7 @@ test.describe("approvals", () => {
     await page.goto(`/approvals?case=${c.caseId}`);
     await expect(page.getByTestId("draft-editor")).toHaveValue(c.draft);
     await page.getByTestId("send-button").click();
+    await expect(page.getByTestId("toast")).toContainText(`Sent to ${customer.name}`);
     await expect(page.getByTestId(`approval-row-${c.caseId}`)).toHaveCount(0);
 
     await expect.poll(async () => (await api<CaseDetail>(page, `/cases/${c.caseId}`)).state).toBe("CONTACTED");
@@ -158,6 +159,49 @@ test.describe("approvals", () => {
     await page.goto(`/approvals?case=${c.caseId}`);
     await expect(page.getByTestId("draft-editor")).toHaveValue(c.draft);
     await expect(page.getByText("· edited")).toHaveCount(0);
+  });
+
+  test("fact guard: a value that is not one of the case's facts is flagged before send; the real ones show as used", async () => {
+    const { page } = s;
+    const c = awaitingCase();
+    await page.goto(`/approvals?case=${c.caseId}`);
+    // The seeded draft names the invoice and nothing else, all of it grounded.
+    await expect(page.getByTestId("draft-warning")).toHaveCount(0);
+    await expect(page.locator('[data-fact="number"]')).toHaveAttribute("data-used", "true");
+    await expect(page.locator('[data-fact="amount"]')).toHaveAttribute("data-used", "false");
+
+    const editor = page.getByTestId("draft-editor");
+    await editor.fill(`${c.draft}\nThe balance is ${usd(25_000)}, plus a $99.00 late fee.`);
+    await expect(page.locator('[data-fact="amount"]')).toHaveAttribute("data-used", "true");
+    const warning = page.getByTestId("draft-warning");
+    await expect(warning).toContainText("1 value is not in this case's facts");
+    await expect(warning).toContainText("$99.00");
+    await expect(warning).not.toContainText(usd(25_000));
+    await expect(page.getByTestId("send-button")).toContainText("Send anyway");
+
+    await editor.fill(c.draft);
+    await expect(page.getByTestId("draft-warning")).toHaveCount(0);
+    await expect(page.getByTestId("send-button")).not.toContainText("anyway");
+  });
+
+  test("keyboard: J/K walk the queue, E edits the draft, R goes to the reject reason", async () => {
+    const { page } = s;
+    const a = awaitingCase();
+    awaitingCase(); // a queue of at least two
+    await page.goto(`/approvals?case=${a.caseId}`);
+    await expect(page.getByTestId(`approval-row-${a.caseId}`)).toHaveAttribute("aria-current", "true");
+    const ids = (await api<Queue>(page, "/cases?state=AWAITING_APPROVAL")).items.map((i) => i.id);
+    const next = ids[(ids.indexOf(a.caseId) + 1) % ids.length];
+
+    await page.keyboard.press("j");
+    await expect(page.getByTestId(`approval-row-${next}`)).toHaveAttribute("aria-current", "true");
+    await page.keyboard.press("k");
+    await expect(page.getByTestId(`approval-row-${a.caseId}`)).toHaveAttribute("aria-current", "true");
+    await page.keyboard.press("e");
+    await expect(page.getByTestId("draft-editor")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("r");
+    await expect(page.getByTestId("reject-reason")).toBeFocused();
   });
 
   test("guards: an empty draft cannot be sent and a reject needs a reason before the button enables", async () => {

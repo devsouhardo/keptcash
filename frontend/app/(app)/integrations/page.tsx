@@ -49,10 +49,7 @@ export default async function IntegrationsPage({
   return (
     <main className="workspace">
       <header className="workspace-header">
-        <div>
-          <h1>Integrations</h1>
-          <p>Connection status and sync health for every data source.</p>
-        </div>
+        <h1>Integrations</h1>
       </header>
 
       {connectedProvider && (
@@ -62,7 +59,7 @@ export default async function IntegrationsPage({
       )}
 
       {loadError ? (
-        <p data-testid="integrations-error">
+        <p className="empty" data-testid="integrations-error">
           Unable to load integration status. Try again shortly.
         </p>
       ) : (

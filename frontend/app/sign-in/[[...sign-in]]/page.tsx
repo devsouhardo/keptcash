@@ -4,7 +4,7 @@ const appearance = {
   variables: {
     colorBackground: "#000",
     colorText: "#fff",
-    colorTextSecondary: "#a4a4a4",
+    colorTextSecondary: "#a3a3a3",
     colorPrimary: "#fff",
     colorInputBackground: "#111",
     colorInputText: "#fff",
@@ -20,5 +20,13 @@ const appearance = {
 } as const;
 
 export default function SignInPage() {
-  return <SignIn appearance={appearance} />;
+  return (
+    <main className="signin-page">
+      <span className="brand" aria-hidden="true">
+        <i className="brand-dot" />
+        keptcash
+      </span>
+      <SignIn appearance={appearance} />
+    </main>
+  );
 }

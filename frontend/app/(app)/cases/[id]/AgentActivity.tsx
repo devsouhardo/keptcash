@@ -31,14 +31,18 @@ export async function AgentActivity({ caseId, getToken }: { caseId: string; getT
   try {
     runs = (await serverApiFetch<{ items: AgentRun[] }>(`/agent-runs?case_id=${caseId}`, getToken)).items;
   } catch {
-    return <p data-testid="agent-runs-error">Unable to load agent activity. Try again shortly.</p>;
+    return (
+      <p className="empty" data-testid="agent-runs-error">
+        Unable to load agent activity. Try again shortly.
+      </p>
+    );
   }
 
   return (
-    <section className={styles.box} style={{ marginTop: 18 }} aria-label="Agent activity">
-      <h2>Agent activity</h2>
+    <section aria-label="Agent activity">
+      <h2 className="section-title">Agent runs</h2>
       {runs.length === 0 ? (
-        <p className={styles.meaning} data-testid="agent-runs-empty">
+        <p className="dim" data-testid="agent-runs-empty">
           No agent runs yet.
         </p>
       ) : (
@@ -47,27 +51,27 @@ export async function AgentActivity({ caseId, getToken }: { caseId: string; getT
             <li key={run.id} data-testid={`agent-run-${run.id}`}>
               <details>
                 <summary className={styles.run}>
-                  <span className={styles.passive}>{formatAt(run.started_at)}</span>
-                  <span>{run.action ?? "run"}</span>
-                  <span>{run.model}</span>
-                  <span className={styles.passive}>{run.prompt_version}</span>
-                  <span>
+                  <span className="mono faint">{formatAt(run.started_at)}</span>
+                  <span style={{ color: "var(--st-DIAGNOSING)" }}>{run.action ?? "run"}</span>
+                  <span className="mono">{run.model}</span>
+                  <span className="mono faint">{run.prompt_version}</span>
+                  <span className="mono">
                     confidence <span className={styles.confidence}>{formatConfidence(run.confidence)}</span>
                   </span>
-                  <span className={styles.passive}>
+                  <span className="mono faint">
                     {run.tokens_in ?? 0} in / {run.tokens_out ?? 0} out
                     {run.cost_estimate_cents !== null && ` · ${formatCents(run.cost_estimate_cents)}`}
                   </span>
                   <span>{run.human_intervened ? "human intervened" : run.finished_at ? "finished" : "running"}</span>
                 </summary>
                 {run.actions.length === 0 ? (
-                  <p className={styles.meaning}>No tool steps recorded.</p>
+                  <p className="dim">No tool steps recorded.</p>
                 ) : (
                   <ol className={styles.steps}>
                     {run.actions.map((step) => (
                       <li key={step.seq} data-testid={`agent-step-${step.seq}`}>
-                        <span className={styles.passive}>{step.seq}</span>
-                        <span>{step.tool}</span>
+                        <span className="mono faint">{step.seq}</span>
+                        <span className="mono">{step.tool}</span>
                         <pre>{JSON.stringify(step.output_summary)}</pre>
                       </li>
                     ))}
@@ -78,7 +82,7 @@ export async function AgentActivity({ caseId, getToken }: { caseId: string; getT
           ))}
         </ul>
       )}
-      <p className={styles.meaning}>
+      <p className="dim" style={{ marginTop: 16 }}>
         <Link href={`/audit?entity_type=collection_case&entity_id=${caseId}`}>Audit entries</Link> for this case
         (manager and above).
       </p>

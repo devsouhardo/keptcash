@@ -574,3 +574,7 @@ implementation); independently reran the new test file myself before opening the
 Refs: PR #222 (CI green, `qbo-live.spec.ts` 21.8s / `qbo-sync.spec.ts` 7.8s);
 evidence/qbo-live-root-cause.md (new); domains/sandbox-grants/README.md,
 domains/qbo-sync/README.md (both updated).
+
+## 2026-10-04 · Spectrum UI redesign, keyboard layer, live fact guard on draft edits · #frontend #e2e
+What: every screen restyled on one token system where each case state owns a hue; ⌘K palette, G/J/K keys, live sidebar counts, cases peek, toasts; approvals now ground human edits live with a TS port of engine/grounding.py (parity-checked on the backend's fixtures).
+Refs: [l1-screens](domains/l1-screens/README.md) (updated), PR #227.

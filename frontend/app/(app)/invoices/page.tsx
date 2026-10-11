@@ -1,8 +1,10 @@
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
+import type { CSSProperties } from "react";
 import { serverApiFetch } from "@/lib/api-server";
 import { formatCents } from "@/lib/money";
-import { formatDaysOverdue } from "./format";
+import { CASE_STATES } from "../cases/types";
+import { bucketHue, formatDaysOverdue } from "./format";
 import styles from "./invoices.module.css";
 import type { Bucket, InvoicesResponse } from "./types";
 
@@ -41,16 +43,18 @@ export default async function InvoicesPage({
   return (
     <main className="workspace">
       <header className="workspace-header">
-        <div>
-          <h1>Invoices</h1>
-          <p>Synced invoices for the current tenant.</p>
-        </div>
+        <h1>Invoices</h1>
+        {items.length > 0 && (
+          <span className="mono faint">
+            {items.length} shown · {formatCents(items.reduce((sum, i) => sum + i.balance_cents, 0))} open
+          </span>
+        )}
       </header>
 
-      <nav className={styles.filters} aria-label="Filter by aging bucket">
+      <nav className="filters" aria-label="Filter by aging bucket">
         <Link
           href={bucketHref(null)}
-          className={activeBucket === null ? styles.filterActive : styles.filter}
+          className="filter"
           data-testid="bucket-filter-all"
           aria-current={activeBucket === null ? "true" : undefined}
         >
@@ -60,72 +64,75 @@ export default async function InvoicesPage({
           <Link
             key={bucket}
             href={bucketHref(bucket)}
-            className={activeBucket === bucket ? styles.filterActive : styles.filter}
+            className="filter"
+            data-heat
+            style={{ "--hue": bucketHue(bucket) } as CSSProperties}
             data-testid={`bucket-filter-${bucket}`}
             aria-current={activeBucket === bucket ? "true" : undefined}
           >
-            {bucket}
+            {bucket} days
           </Link>
         ))}
       </nav>
 
       {loadError ? (
-        <p data-testid="invoices-error">Unable to load invoices. Try again shortly.</p>
+        <p className="empty" data-testid="invoices-error">
+          Unable to load invoices. Try again shortly.
+        </p>
       ) : items.length === 0 ? (
-        <div className={styles.empty} data-testid="invoices-empty">
-          <p style={{ margin: "0 0 8px" }}>No invoices synced yet.</p>
+        <div className="empty" data-testid="invoices-empty">
+          <p>No invoices synced yet.</p>
           <Link href="/integrations">Connect a source in Integrations</Link>
         </div>
       ) : (
-        <div className={styles.table} data-testid="invoices-table" role="table" aria-label="Invoices">
-          <div className={styles.headerRow} role="row">
-            <span className={styles.headerCell} role="columnheader">
-              Customer
-            </span>
-            <span className={styles.headerCell} role="columnheader">
+        <div className={`table ${styles.table}`} data-testid="invoices-table" role="table" aria-label="Invoices">
+          <div className="thead" role="row">
+            <span role="columnheader">Customer</span>
+            <span role="columnheader">Invoice</span>
+            <span role="columnheader" className="r">
               Amount
             </span>
-            <span className={styles.headerCell} role="columnheader">
+            <span role="columnheader" className="r">
               Balance
             </span>
-            <span className={styles.headerCell} role="columnheader">
-              Days overdue
-            </span>
-            <span className={styles.headerCell} role="columnheader">
-              Blocker
-            </span>
-            <span className={styles.headerCell} role="columnheader">
-              Case state
-            </span>
+            <span role="columnheader">Overdue</span>
+            <span role="columnheader">Blocker</span>
+            <span role="columnheader">Case state</span>
           </div>
-          {items.map((item) => (
-            <Link
-              key={item.id}
-              href={`/invoices/${item.id}`}
-              className={styles.row}
-              role="row"
-              data-testid={`invoice-row-${item.id}`}
-            >
-              <span className={styles.cell} role="cell">
-                {item.customer_name}
-              </span>
-              <span className={styles.cell} role="cell" data-testid={`amount-${item.id}`}>
-                {formatCents(item.amount_cents)}
-              </span>
-              <span className={styles.cell} role="cell" data-testid={`balance-${item.id}`}>
-                {formatCents(item.balance_cents)}
-              </span>
-              <span className={styles.cell} role="cell">
-                {formatDaysOverdue(item.days_overdue, item.balance_cents)}
-              </span>
-              <span className={styles.cell} role="cell">
-                {item.blocker ?? "—"}
-              </span>
-              <span className={styles.cell} role="cell">
-                {item.case_state ?? "—"}
-              </span>
-            </Link>
-          ))}
+          {items.map((item) => {
+            const caseState = (CASE_STATES as readonly string[]).includes(item.case_state ?? "") ? item.case_state : null;
+            return (
+              <Link
+                key={item.id}
+                href={`/invoices/${item.id}`}
+                className="trow"
+                role="row"
+                data-row
+                style={{ "--hue": bucketHue(item.bucket) } as CSSProperties}
+                data-testid={`invoice-row-${item.id}`}
+              >
+                <span role="cell">{item.customer_name}</span>
+                <span role="cell" className="mono dim">
+                  {item.number}
+                </span>
+                <span role="cell" className="mono r dim" data-testid={`amount-${item.id}`}>
+                  {formatCents(item.amount_cents)}
+                </span>
+                <span role="cell" className="mono r" data-testid={`balance-${item.id}`}>
+                  {formatCents(item.balance_cents)}
+                </span>
+                <span role="cell" style={{ color: item.bucket ? "var(--hue)" : "var(--fg-3)" }}>
+                  {formatDaysOverdue(item.days_overdue, item.balance_cents)}
+                </span>
+                <span role="cell" className="mono">
+                  {item.blocker ?? "—"}
+                </span>
+                <span role="cell" className="mono" data-case-state={caseState ?? undefined} style={{ color: "var(--hue)" }}>
+                  {item.case_state ?? "—"}
+                </span>
+              </Link>
+            );
+          })}
         </div>
       )}
     </main>

@@ -52,6 +52,12 @@ placeholders #13 renders), or **#31** (payment matching) over in [[qbo-sync]].
 - [x] #15 — **closed**. Parent of #46 + #47, both merged. Its hand-rolled pyotp plan was
       superseded: MFA is Clerk's.
 
+- [ ] UI redesign, direction B "Spectrum" (picked from the A/B/C mocks): every case state owns a
+      hue, design tokens in `globals.css`, a shared shell (`(app)/shell/`: live sidebar counts,
+      ⌘K palette, G-chord/J-K keys, toasts, count-ups, ⇧D density), cases peek, and an approvals
+      fact guard that ports `engine/grounding.py` to TS (`approvals/grounding.ts`, parity-checked
+      by `grounding.check.ts` on the backend's own fixtures). Undo-send deliberately not built.
+
 ## Timeline
 2026-09-02 | Wave 1 run — three Claude Sonnet (high) workers dispatched in parallel via Orca
     orchestration, one top-level worktree each; coordinator serialised every stack-bound check.
@@ -155,3 +161,9 @@ placeholders #13 renders), or **#31** (payment matching) over in [[qbo-sync]].
       routes 307 without compiling), and restarting the dev server trades corruption for a cold
       server (2 failed / 49.5s cold vs 15 passed / 20.2s warm). Building into `.next-build`
       leaves the dev server untouched: full gate now ALL CHECKS GREEN at 21.7s.
+2026-10-04 | Spectrum redesign built on a worktree from three mock directions (A Ledger, B Spectrum, C Triage). Every
+    data-testid and asserted string kept; the e2e suite is the contract. Two contracts shaped the
+    design: nav link names must stay exact (sidebar counts are aria-hidden) and `state-*` cells
+    must hold the raw state code (shown in the state's hue, human label lives in the group head).
+    Undo-send was dropped: a send held client-side for 5 s is lost if the tab closes, which is
+    exactly the "I thought it sent" failure the human-send gate exists to prevent.

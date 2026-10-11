@@ -58,30 +58,33 @@ export default async function AuditPage({
   return (
     <main className="workspace">
       <header className="workspace-header">
-        <div>
-          <h1>Audit</h1>
-          <p>Every recorded action in this workspace, newest first.</p>
-        </div>
+        <h1>Audit</h1>
+        <span className="faint">Append-only. Newest first.</span>
       </header>
 
       {denied ? (
-        <pre className={styles.denied} data-testid="audit-denied">
-          {denied}
-        </pre>
+        <div className={styles.deniedBox}>
+          <p>The audit log is for managers and admins.</p>
+          <pre className={styles.denied} data-testid="audit-denied">
+            {denied}
+          </pre>
+        </div>
       ) : loadError ? (
-        <p data-testid="audit-error">Unable to load the audit log. Try again shortly.</p>
+        <p className="empty" data-testid="audit-error">Unable to load the audit log. Try again shortly.</p>
       ) : (
         <>
           <form className={styles.filters} action="/audit" method="get" aria-label="Filter audit log">
             <label>
               Entity type
-              <input name="entity_type" defaultValue={filters.entity_type} placeholder="collection_case" />
+              <input className="field mono" name="entity_type" defaultValue={filters.entity_type} placeholder="collection_case" />
             </label>
             <label>
               Entity id
-              <input name="entity_id" defaultValue={filters.entity_id} placeholder="uuid" />
+              <input className="field mono" name="entity_id" defaultValue={filters.entity_id} placeholder="uuid" />
             </label>
-            <button type="submit">Filter</button>
+            <button type="submit" className="btn btn-primary">
+              Filter
+            </button>
             {(filters.entity_type || filters.entity_id) && (
               <Link className={styles.clear} href="/audit">
                 Clear
@@ -90,7 +93,7 @@ export default async function AuditPage({
           </form>
 
           {data.items.length === 0 ? (
-            <p data-testid="audit-empty" style={{ marginTop: 28 }}>
+            <p className="empty" data-testid="audit-empty">
               No audit entries match.
             </p>
           ) : (
@@ -110,7 +113,9 @@ export default async function AuditPage({
                       {item.actor_type}
                       {item.actor_id && <span className={styles.mono}> {item.actor_id.slice(0, 8)}</span>}
                     </span>
-                    <span>{item.action}</span>
+                    <span className={styles.action} data-actor={item.actor_type}>
+                      {item.action}
+                    </span>
                     <span>
                       {item.entity_type} <span className={styles.mono}>{item.entity_id}</span>
                     </span>

@@ -1,10 +1,8 @@
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { serverApiFetch } from "@/lib/api-server";
-import { formatCents } from "@/lib/money";
-import invoiceStyles from "../invoices/invoices.module.css";
-import styles from "./cases.module.css";
-import { NEXT_ACTION, STATE_LABEL, formatConfidence } from "./format";
+import { CasesBoard } from "./CasesBoard";
+import { STATE_LABEL } from "./format";
 import { CASE_STATES, type CaseState, type CasesResponse } from "./types";
 
 function isCaseState(value: string | undefined): value is CaseState {
@@ -34,97 +32,47 @@ export default async function CasesPage({
   return (
     <main className="workspace">
       <header className="workspace-header">
-        <div>
-          <h1>Cases</h1>
-          <p>Open collection cases, oldest and largest first.</p>
-        </div>
+        <h1>Cases</h1>
+        <span className="faint">
+          <kbd>J</kbd> <kbd>K</kbd> to preview, <kbd>↵</kbd> to open
+        </span>
       </header>
 
-      <nav className={invoiceStyles.filters} aria-label="Filter by case state">
+      <nav className="filters" aria-label="Filter by case state">
         <Link
           href="/cases"
-          className={activeState === null ? invoiceStyles.filterActive : invoiceStyles.filter}
+          className="filter"
           data-testid="state-filter-all"
           aria-current={activeState === null ? "true" : undefined}
         >
-          All<span className={styles.count}>{total}</span>
+          All<span className="filter-count">{total}</span>
         </Link>
         {statesPresent.map((state) => (
           <Link
             key={state}
             href={`/cases?state=${state}`}
-            className={activeState === state ? invoiceStyles.filterActive : invoiceStyles.filter}
+            className="filter"
+            data-case-state={state}
             data-testid={`state-filter-${state}`}
             aria-current={activeState === state ? "true" : undefined}
           >
             {STATE_LABEL[state]}
-            <span className={styles.count}>{data.counts[state]}</span>
+            <span className="filter-count">{data.counts[state]}</span>
           </Link>
         ))}
       </nav>
 
       {loadError ? (
-        <p data-testid="cases-error">Unable to load cases. Try again shortly.</p>
+        <p className="empty" data-testid="cases-error">
+          Unable to load cases. Try again shortly.
+        </p>
       ) : data.items.length === 0 ? (
-        <div className={invoiceStyles.empty} data-testid="cases-empty">
-          <p style={{ margin: "0 0 8px" }}>
-            {total === 0 ? "No cases yet. Overdue invoices open cases automatically." : "No cases in this state."}
-          </p>
+        <div className="empty" data-testid="cases-empty">
+          <p>{total === 0 ? "No cases yet. Overdue invoices open cases automatically." : "No cases in this state."}</p>
           <Link href="/invoices">See invoices</Link>
         </div>
       ) : (
-        <div className={styles.table} data-testid="cases-table" role="table" aria-label="Cases">
-          <div className={invoiceStyles.headerRow} role="row">
-            {["Customer", "Invoice", "Balance", "Days overdue", "Blocker", "State", "Next action"].map(
-              (label) => (
-                <span key={label} className={invoiceStyles.headerCell} role="columnheader">
-                  {label}
-                </span>
-              ),
-            )}
-          </div>
-          {data.items.map((item) => {
-            const next = NEXT_ACTION[item.state];
-            return (
-              <Link
-                key={item.id}
-                href={`/cases/${item.id}`}
-                className={invoiceStyles.row}
-                role="row"
-                data-testid={`case-row-${item.id}`}
-              >
-                <span className={invoiceStyles.cell} role="cell">
-                  {item.customer.name}
-                </span>
-                <span className={invoiceStyles.cell} role="cell">
-                  {item.invoice.number}
-                </span>
-                <span className={invoiceStyles.cell} role="cell" data-testid={`balance-${item.id}`}>
-                  {formatCents(item.invoice.balance_cents)}
-                </span>
-                <span className={invoiceStyles.cell} role="cell">
-                  {item.days_overdue}
-                </span>
-                <span className={invoiceStyles.cell} role="cell" data-testid={`blocker-${item.id}`}>
-                  {item.blocker_type ? (
-                    <>
-                      {item.blocker_type}
-                      <span className={styles.confidence}>{formatConfidence(item.blocker_confidence)}</span>
-                    </>
-                  ) : (
-                    "—"
-                  )}
-                </span>
-                <span className={invoiceStyles.cell} role="cell" data-testid={`state-${item.id}`}>
-                  {item.state}
-                </span>
-                <span className={`${invoiceStyles.cell} ${next.passive ? styles.passive : ""}`} role="cell">
-                  {next.label}
-                </span>
-              </Link>
-            );
-          })}
-        </div>
+        <CasesBoard key={activeState ?? "all"} items={data.items} grouped={activeState === null} />
       )}
     </main>
   );

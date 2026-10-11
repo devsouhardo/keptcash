@@ -1,12 +1,16 @@
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
+import type { CSSProperties } from "react";
 import { notFound } from "next/navigation";
 import { ApiError } from "@/lib/api";
 import { serverApiFetch } from "@/lib/api-server";
 import { formatCents } from "@/lib/money";
-import { formatDate, formatDateTime, formatDaysOverdue } from "../format";
+import { bucketHue, formatDate, formatDateTime, formatDaysOverdue } from "../format";
 import styles from "../invoices.module.css";
 import type { InvoiceDetail } from "../types";
+
+// The kinds backend/app/routes/invoices.py emits; anything new renders gray.
+const KIND_HUE: Record<string, string> = { created: "var(--fg-2)", synced: "var(--accent)" };
 
 export default async function InvoiceDetailPage({
   params,
@@ -25,7 +29,7 @@ export default async function InvoiceDetailPage({
     }
     return (
       <main className="workspace">
-        <p data-testid="invoice-detail-error">Unable to load this invoice. Try again shortly.</p>
+        <p className="empty" data-testid="invoice-detail-error">Unable to load this invoice. Try again shortly.</p>
       </main>
     );
   }
@@ -33,53 +37,65 @@ export default async function InvoiceDetailPage({
   return (
     <main className="workspace">
       <header className="workspace-header">
-        <div>
+        <div className={styles.header}>
           <h1>Invoice {invoice.number}</h1>
-          <p>{invoice.customer.name}</p>
+          <Link href={`/customers/${invoice.customer.id}`} className="dim">
+            {invoice.customer.name}
+          </Link>
         </div>
-        <Link href="/invoices">Back to invoices</Link>
+        <Link className="btn" href="/invoices">
+          Back to invoices
+        </Link>
       </header>
 
-      <dl className={styles.detailGrid} aria-label="Invoice fields">
-        <div className={styles.detailField}>
+      <dl className="facts-grid" aria-label="Invoice fields">
+        <div>
           <dt>Amount</dt>
           <dd data-testid="detail-amount">{formatCents(invoice.amount_cents)}</dd>
         </div>
-        <div className={styles.detailField}>
+        <div>
           <dt>Balance</dt>
           <dd data-testid="detail-balance">{formatCents(invoice.balance_cents)}</dd>
         </div>
-        <div className={styles.detailField}>
+        <div>
           <dt>Days overdue</dt>
-          <dd data-testid="detail-days-overdue">{formatDaysOverdue(invoice.days_overdue, invoice.balance_cents)}</dd>
+          <dd
+            data-testid="detail-days-overdue"
+            style={{ color: bucketHue(invoice.bucket), fontSize: 14 }}
+          >
+            {formatDaysOverdue(invoice.days_overdue, invoice.balance_cents)}
+          </dd>
         </div>
-        <div className={styles.detailField}>
+        <div>
           <dt>Due date</dt>
           <dd>{formatDate(invoice.due_date)}</dd>
         </div>
-        <div className={styles.detailField}>
+        <div>
           <dt>Status</dt>
           <dd>{invoice.status}</dd>
         </div>
-        <div className={styles.detailField}>
+        <div>
           <dt>Blocker</dt>
-          <dd>{invoice.blocker ?? "—"}</dd>
+          <dd style={{ fontSize: 14 }}>{invoice.blocker ?? "—"}</dd>
         </div>
-        <div className={styles.detailField}>
+        <div data-case-state={invoice.case_state ?? undefined}>
           <dt>Case state</dt>
-          <dd>{invoice.case_state ?? "—"}</dd>
+          <dd style={{ color: "var(--hue)", fontSize: 13 }}>{invoice.case_state ?? "—"}</dd>
         </div>
       </dl>
 
-      <section aria-label="Timeline" style={{ marginTop: 28 }}>
-        <h2 style={{ margin: "0 0 12px", fontSize: 13, fontWeight: 400, color: "#a4a4a4" }}>
-          Timeline
-        </h2>
+      <section aria-label="Timeline">
+        <h2 className="section-title">Timeline</h2>
         <ol className={styles.timeline} data-testid="invoice-timeline">
           {invoice.timeline.map((event, index) => (
-            <li key={index} className={styles.timelineEvent} data-testid={`timeline-event-${index}`}>
-              <span className={styles.timelineAt}>{formatDateTime(event.at)}</span>
-              <span className={styles.timelineKind}>{event.kind}</span>
+            <li
+              key={index}
+              className={styles.event}
+              style={{ "--hue": KIND_HUE[event.kind] } as CSSProperties}
+              data-testid={`timeline-event-${index}`}
+            >
+              <span className={styles.at}>{formatDateTime(event.at)}</span>
+              <span className={styles.kind}>{event.kind}</span>
               <span>{event.summary}</span>
             </li>
           ))}

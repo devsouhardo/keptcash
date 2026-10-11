@@ -5,9 +5,8 @@ import { ApiError } from "@/lib/api";
 import { serverApiFetch } from "@/lib/api-server";
 import { formatCents } from "@/lib/money";
 import { formatDate } from "../../invoices/format";
-import invoiceStyles from "../../invoices/invoices.module.css";
 import styles from "../cases.module.css";
-import { BLOCKER_MEANING, evidenceHref, formatConfidence } from "../format";
+import { BLOCKER_MEANING, STATE_LABEL, evidenceHref, formatConfidence } from "../format";
 import type { CaseDetail } from "../types";
 import { AgentActivity } from "./AgentActivity";
 import { FlagDispute } from "./FlagDispute";
@@ -42,7 +41,7 @@ export default async function CaseDetailPage({
     }
     return (
       <main className="workspace">
-        <p data-testid="case-detail-error">Unable to load this case. Try again shortly.</p>
+        <p className="empty" data-testid="case-detail-error">Unable to load this case. Try again shortly.</p>
       </main>
     );
   }
@@ -59,54 +58,55 @@ export default async function CaseDetailPage({
   return (
     <main className="workspace">
       <header className="workspace-header">
-        <div>
+        <div className={styles.detailHead} data-case-state={c.state}>
+          <span className="state">{STATE_LABEL[c.state]}</span>
           <h1>Case {c.invoice.number}</h1>
-          <p>{c.customer.name}</p>
+          <Link href={`/customers/${c.customer.id}`} className="dim">
+            {c.customer.name}
+          </Link>
         </div>
-        {canFlagDispute && disputable && <FlagDispute caseId={id} />}
-        <Link href="/cases">Back to cases</Link>
+        <div className="header-actions">
+          {canFlagDispute && disputable && <FlagDispute caseId={id} />}
+          <Link className="btn" href="/cases">
+            Back to cases
+          </Link>
+        </div>
       </header>
 
-      <dl className={invoiceStyles.detailGrid} aria-label="Case fields">
-        <div className={invoiceStyles.detailField}>
+      <dl className="facts-grid" aria-label="Case fields">
+        <div data-case-state={c.state}>
           <dt>State</dt>
-          <dd data-testid="detail-state">{c.state}</dd>
+          <dd data-testid="detail-state" style={{ color: "var(--hue)", fontSize: 13 }}>
+            {c.state}
+          </dd>
         </div>
-        <div className={invoiceStyles.detailField}>
+        <div>
           <dt>Balance</dt>
           <dd data-testid="detail-balance">{formatCents(c.invoice.balance_cents)}</dd>
         </div>
-        <div className={invoiceStyles.detailField}>
+        <div>
           <dt>Days overdue</dt>
           <dd>{c.days_overdue}</dd>
         </div>
-        <div className={invoiceStyles.detailField}>
+        <div>
           <dt>Due date</dt>
           <dd>{formatDate(c.invoice.due_date)}</dd>
         </div>
-        <div className={invoiceStyles.detailField}>
+        <div>
           <dt>Opened</dt>
           <dd>{formatDate(c.opened_at.slice(0, 10))}</dd>
         </div>
-        <div className={invoiceStyles.detailField}>
+        <div>
           <dt>Broken promises</dt>
-          <dd>{c.break_count}</dd>
+          <dd style={c.break_count > 0 ? { color: "var(--st-BROKEN)" } : undefined}>{c.break_count}</dd>
         </div>
       </dl>
 
-      <nav className={styles.tabs} aria-label="Case tabs">
-        <Link
-          href={`/cases/${id}`}
-          className={agentTab ? styles.tab : styles.tabActive}
-          aria-current={agentTab ? undefined : "true"}
-        >
+      <nav className="tabs" aria-label="Case tabs">
+        <Link href={`/cases/${id}`} className="tab" aria-current={agentTab ? undefined : "true"}>
           Case
         </Link>
-        <Link
-          href={`/cases/${id}?tab=agent`}
-          className={agentTab ? styles.tabActive : styles.tab}
-          aria-current={agentTab ? "true" : undefined}
-        >
+        <Link href={`/cases/${id}?tab=agent`} className="tab" aria-current={agentTab ? "true" : undefined}>
           Agent activity
         </Link>
       </nav>
@@ -116,8 +116,8 @@ export default async function CaseDetailPage({
       ) : (
         <>
           <div className={styles.columns}>
-            <section className={styles.box} aria-label="Diagnosed blocker">
-              <h2>Diagnosed blocker</h2>
+            <section aria-label="Diagnosed blocker">
+              <h2 className="section-title">Diagnosed blocker</h2>
               {c.blocker_type ? (
                 <>
                   <div className={styles.blocker}>
@@ -135,19 +135,19 @@ export default async function CaseDetailPage({
               )}
             </section>
 
-            <section className={styles.box} aria-label="Evidence">
-              <h2>Evidence</h2>
+            <section aria-label="Evidence">
+              <h2 className="section-title">Evidence</h2>
               {c.evidence.length === 0 ? (
                 <p className={styles.meaning}>No evidence recorded.</p>
               ) : (
-                <ul className={styles.evidence} data-testid="detail-evidence">
+                <ul className="evidence-list" data-testid="detail-evidence">
                   {c.evidence.map((ref, i) => {
                     const href = evidenceHref(ref, c.invoice.id);
                     const label = `${ref.entity} · ${ref.field}`;
                     return (
                       <li key={`${ref.entity}-${ref.id}-${ref.field}`} data-testid={`evidence-${i}`}>
-                        {href ? <Link href={href}>{label}</Link> : label}
-                        <span className={styles.note}>{ref.note}</span>
+                        {href ? <Link href={href}>{label}</Link> : <span className="evidence-ref">{label}</span>}
+                        <span className="evidence-note">{ref.note}</span>
                       </li>
                     );
                   })}
@@ -157,29 +157,27 @@ export default async function CaseDetailPage({
           </div>
 
           {c.draft && (
-            <section className={styles.box} style={{ marginTop: 18 }} aria-label="Draft">
+            <section className={styles.draftBox} aria-label="Draft">
               <h2>{c.draft.sent_body ? "Sent email" : "Draft"}</h2>
-              <pre className={styles.draft} data-testid="detail-draft">
+              <pre className="prose" data-testid="detail-draft">
                 {c.draft.sent_body ?? c.draft.draft_body}
               </pre>
               {c.state === "AWAITING_APPROVAL" && (
-                <p className={styles.meaning}>
-                  <Link href="/approvals">Review in Approvals</Link>
+                <p className={styles.draftMeta}>
+                  <Link className="btn btn-primary" href="/approvals">
+                    Review in Approvals
+                  </Link>
                 </p>
               )}
-              {c.draft.reject_reason && (
-                <p className={styles.meaning}>Rejected: {c.draft.reject_reason}</p>
-              )}
+              {c.draft.reject_reason && <p className={styles.draftMeta}>Rejected: {c.draft.reject_reason}</p>}
             </section>
           )}
 
-          <section className={styles.box} style={{ marginTop: 18 }} aria-label="Thread">
+          <section className={styles.draftBox} aria-label="Thread">
             <h2>Thread</h2>
-            <p className={styles.meaning}>
-              <Link href={`/communications?case_id=${id}`} data-testid="thread-link">
-                View communications
-              </Link>
-            </p>
+            <Link href={`/communications?case_id=${id}`} data-testid="thread-link">
+              View communications
+            </Link>
           </section>
         </>
       )}

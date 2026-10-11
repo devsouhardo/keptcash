@@ -1,0 +1,136 @@
+.root {
+  position: relative;
+}
+
+.bell {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: #bbb;
+}
+
+.bell:hover,
+.bell[aria-expanded="true"] {
+  background: var(--hover);
+  color: #fff;
+}
+
+.badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 15px;
+  height: 15px;
+  border-radius: 8px;
+  background: var(--st-BROKEN);
+  color: #000;
+  padding: 0 4px;
+  font: 700 9.5px/15px var(--mono);
+  text-align: center;
+}
+
+.panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  width: min(420px, calc(100vw - 32px));
+  max-height: min(560px, calc(100vh - 100px));
+  overflow-y: auto;
+  border: 1px solid #2a2a2a;
+  border-radius: 10px;
+  background: #0a0a0a;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 70%);
+  animation: kc-pop 0.14s ease-out;
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding: 14px 16px 10px;
+  font-size: 12px;
+}
+
+.head h2 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.note,
+.error {
+  margin: 0;
+  padding: 16px;
+  color: var(--fg-2);
+}
+
+.error {
+  color: #ffb4b4;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  border-bottom: 1px solid #141414;
+  padding: 12px 16px;
+  cursor: pointer;
+}
+
+.item[data-read="false"]::before {
+  content: "";
+  position: absolute;
+  top: 17px;
+  left: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.item[data-read="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.item:hover {
+  background: var(--hover);
+}
+
+.itemHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.itemHead strong {
+  font-size: 13px;
+  text-transform: capitalize;
+}
+
+.payload {
+  color: var(--fg-2);
+  font-size: 12.5px;
+}
+
+.markRead {
+  justify-self: start;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  padding: 0;
+  font-size: 12px;
+}

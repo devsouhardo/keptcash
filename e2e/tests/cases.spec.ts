@@ -90,8 +90,8 @@ test.describe("cases", () => {
   });
 
   test.afterAll(async () => {
-    seed.cleanup();
-    await s.context.close();
+    seed?.cleanup();
+    await s?.context.close();
   });
 
   test("the queue lists every seeded case with the API's balance, blocker, state and next action", async () => {

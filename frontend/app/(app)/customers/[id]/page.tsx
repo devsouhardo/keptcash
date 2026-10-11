@@ -1,11 +1,11 @@
 import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
+import type { CSSProperties } from "react";
 import { notFound } from "next/navigation";
 import { ApiError } from "@/lib/api";
 import { serverApiFetch } from "@/lib/api-server";
 import { formatCents } from "@/lib/money";
 import { formatDate } from "../../invoices/format";
-import styles from "../../invoices/invoices.module.css";
 
 type CustomerDetail = {
   id: string;
@@ -43,92 +43,93 @@ export default async function CustomerDetailPage({
     }
     return (
       <main className="workspace">
-        <p data-testid="customer-detail-error">Unable to load this customer. Try again shortly.</p>
+        <p className="empty" data-testid="customer-detail-error">Unable to load this customer. Try again shortly.</p>
       </main>
     );
   }
 
+  const broken = customer.promises.broken;
   return (
     <main className="workspace">
       <header className="workspace-header">
-        <div>
-          <h1>{customer.name}</h1>
-          <p>Customer detail</p>
-        </div>
-        <Link href="/invoices">Back to invoices</Link>
+        <h1>{customer.name}</h1>
+        <Link className="btn" href="/invoices">
+          Back to invoices
+        </Link>
       </header>
 
-      <dl className={styles.detailGrid} aria-label="Customer fields">
-        <div className={styles.detailField}>
+      <dl className="facts-grid" aria-label="Customer fields">
+        <div>
           <dt>Total outstanding</dt>
           <dd data-testid="customer-outstanding">{formatCents(customer.total_outstanding_cents)}</dd>
         </div>
-        <div className={styles.detailField}>
+        <div>
           <dt>Overdue</dt>
-          <dd data-testid="customer-overdue">{formatCents(customer.overdue_cents)}</dd>
+          <dd data-testid="customer-overdue" style={customer.overdue_cents > 0 ? { color: "var(--age-2)" } : undefined}>
+            {formatCents(customer.overdue_cents)}
+          </dd>
         </div>
-        <div className={styles.detailField}>
+        <div>
           <dt>Promises kept</dt>
-          <dd data-testid="customer-promises-kept">{customer.promises.kept}</dd>
+          <dd data-testid="customer-promises-kept" style={{ color: "var(--money)" }}>
+            {customer.promises.kept}
+          </dd>
         </div>
-        <div className={styles.detailField}>
+        <div>
           <dt>Promises broken</dt>
-          <dd data-testid="customer-promises-broken">{customer.promises.broken}</dd>
+          <dd data-testid="customer-promises-broken" style={broken > 0 ? { color: "var(--st-BROKEN)" } : undefined}>
+            {broken}
+          </dd>
         </div>
       </dl>
 
-      <section aria-label="Open invoices" style={{ marginTop: 28 }}>
-        <h2 style={{ margin: "0 0 12px", fontSize: 13, fontWeight: 400, color: "#a4a4a4" }}>
-          Open invoices
-        </h2>
+      <section aria-label="Open invoices">
+        <h2 className="section-title">Open invoices</h2>
         {customer.open_invoices.length === 0 ? (
-          <p data-testid="customer-open-invoices-empty">No open invoices.</p>
+          <p className="dim" data-testid="customer-open-invoices-empty">
+            No open invoices.
+          </p>
         ) : (
           <div
-            className={styles.table}
-            style={{ gridTemplateColumns: "minmax(160px, 2fr) repeat(4, minmax(120px, 1fr))" }}
+            className="table"
+            style={{ "--cols": "minmax(140px, 1.4fr) repeat(3, minmax(110px, 1fr)) minmax(90px, 0.8fr)" } as CSSProperties}
             data-testid="customer-open-invoices"
             role="table"
             aria-label="Open invoices"
           >
-            <div className={styles.headerRow} role="row">
-              <span className={styles.headerCell} role="columnheader">
-                Invoice
-              </span>
-              <span className={styles.headerCell} role="columnheader">
+            <div className="thead" role="row">
+              <span role="columnheader">Invoice</span>
+              <span role="columnheader" className="r">
                 Amount
               </span>
-              <span className={styles.headerCell} role="columnheader">
+              <span role="columnheader" className="r">
                 Balance
               </span>
-              <span className={styles.headerCell} role="columnheader">
-                Due date
-              </span>
-              <span className={styles.headerCell} role="columnheader">
-                Status
-              </span>
+              <span role="columnheader">Due date</span>
+              <span role="columnheader">Status</span>
             </div>
             {customer.open_invoices.map((invoice) => (
               <Link
                 key={invoice.id}
                 href={`/invoices/${invoice.id}`}
-                className={styles.row}
+                className="trow"
                 role="row"
+                data-row
                 data-testid={`customer-invoice-${invoice.id}`}
               >
-                <span className={styles.cell} role="cell">
+                <span role="cell" className="mono">
                   {invoice.number}
                 </span>
-                <span className={styles.cell} role="cell">
+                <span role="cell" className="mono r dim">
                   {formatCents(invoice.amount_cents)}
                 </span>
-                <span className={styles.cell} role="cell">
+                <span role="cell" className="mono r">
                   {formatCents(invoice.balance_cents)}
                 </span>
-                <span className={styles.cell} role="cell">
+                <span role="cell" className="mono dim">
                   {formatDate(invoice.due_date)}
                 </span>
-                <span className={styles.cell} role="cell">
+                <span role="cell" className="dim">
                   {invoice.status}
                 </span>
               </Link>

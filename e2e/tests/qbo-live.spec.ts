@@ -109,7 +109,8 @@ test.describe("QuickBooks sandbox → sync → case → payment → closed", () 
       await expect
         .poll(async () => {
           await resync();
-          const { items } = await api<{ items: Array<{ id: string; number: string; balance_cents: number; customer_name: string }> }>(page, "/invoices?limit=100");
+          // bucket=0-30: the sandbox keeps every past run's invoice (oldest due first), so an unfiltered page can miss this one.
+          const { items } = await api<{ items: Array<{ id: string; number: string; balance_cents: number; customer_name: string }> }>(page, "/invoices?bucket=0-30&limit=100");
           const mine = items.find((i) => i.number === stamp);
           if (mine) invoiceId = mine.id;
           return mine?.balance_cents ?? null;

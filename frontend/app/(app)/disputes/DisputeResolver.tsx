@@ -6,6 +6,8 @@ import { useState } from "react";
 import { formatCents } from "@/lib/money";
 import { formatAt } from "../audit/format";
 import { formatDate } from "../invoices/format";
+import { COUNTS_EVENT } from "../shell/Nav";
+import { toast } from "../shell/toast";
 import { resolveDispute } from "./actions";
 import styles from "./disputes.module.css";
 import type { DisputeDetail } from "./types";
@@ -49,6 +51,11 @@ export function DisputeResolver({
       setPending(false);
       return;
     }
+    toast({
+      title: escalate ? "Dispute escalated" : "Dispute resolved",
+      detail: `${detail.case.invoice.number} · ${escalate ? "sent to human review" : "collection resumes"}`,
+    });
+    window.dispatchEvent(new Event(COUNTS_EVENT));
     router.replace(nextHref);
     router.refresh();
   };
@@ -57,39 +64,55 @@ export function DisputeResolver({
 
   return (
     <div className={styles.detail} data-testid="dispute-detail">
-      <section className={styles.box} aria-label="Side by side" data-testid="side-by-side">
-        <h2>Claimed vs. invoiced</h2>
-        <table className={styles.facts}>
-          <tbody>
-            <tr><td>Customer claims</td><td>{context.side_by_side.claimed.text}</td></tr>
-            <tr><td>Invoiced amount</td><td>{formatCents(context.side_by_side.invoiced.amount_cents)}</td></tr>
-            <tr><td>Balance</td><td>{formatCents(context.side_by_side.invoiced.balance_cents)}</td></tr>
-            <tr><td>Terms</td><td>{context.side_by_side.invoiced.terms ?? "—"}</td></tr>
-            {context.purchase_order && (
-              <tr><td>Purchase order</td><td>{context.purchase_order.po_number ?? "—"}</td></tr>
-            )}
-            {context.contract && (
-              <tr><td>Contract</td><td>{context.contract.title} ({context.contract.payment_terms ?? "—"})</td></tr>
-            )}
-          </tbody>
-        </table>
-
-        <h2 style={{ marginTop: 16 }}>Prior thread</h2>
-        {context.prior_communications.length === 0 ? (
-          <p className={styles.hint}>No prior communications.</p>
-        ) : (
-          <p className={styles.hint}>
-            {context.prior_communications.length} prior message
-            {context.prior_communications.length === 1 ? "" : "s"} —{" "}
-            <Link href={`/communications?case_id=${detail.case_id}`}>view thread</Link>
-          </p>
-        )}
+      <section aria-label="Side by side" data-testid="side-by-side">
+        <div className={styles.sbs}>
+          <div className={styles.claimed}>
+            <h2>Customer claims</h2>
+            <p>{context.side_by_side.claimed.text}</p>
+          </div>
+          <div>
+            <h2>Invoiced</h2>
+            <dl className={styles.facts}>
+              <dt>Amount</dt>
+              <dd className="mono">{formatCents(context.side_by_side.invoiced.amount_cents)}</dd>
+              <dt>Balance</dt>
+              <dd className="mono">{formatCents(context.side_by_side.invoiced.balance_cents)}</dd>
+              <dt>Terms</dt>
+              <dd>{context.side_by_side.invoiced.terms ?? "—"}</dd>
+              {context.purchase_order && (
+                <>
+                  <dt>Purchase order</dt>
+                  <dd className="mono">{context.purchase_order.po_number ?? "—"}</dd>
+                </>
+              )}
+              {context.contract && (
+                <>
+                  <dt>Contract</dt>
+                  <dd>
+                    {context.contract.title} ({context.contract.payment_terms ?? "—"})
+                  </dd>
+                </>
+              )}
+            </dl>
+          </div>
+        </div>
+        <p className={styles.hint}>
+          {context.prior_communications.length === 0 ? (
+            "No prior communications."
+          ) : (
+            <>
+              {context.prior_communications.length} prior message
+              {context.prior_communications.length === 1 ? "" : "s"} ·{" "}
+              <Link href={`/communications?case_id=${detail.case_id}`}>view thread</Link>
+            </>
+          )}
+        </p>
       </section>
 
-      <section className={styles.box} aria-label="Resolve" data-testid="resolve-panel">
+      <section className={styles.resolve} aria-label="Resolve" data-testid="resolve-panel">
         <h2>
           {detail.case.invoice.number} · {detail.case.customer.name}
-          <span className={styles.hint}> · due {formatDate(detail.case.invoice.due_date)}</span>
+          <span className="faint mono"> · due {formatDate(detail.case.invoice.due_date)}</span>
         </h2>
 
         {alreadyResolved ? (
@@ -99,12 +122,12 @@ export function DisputeResolver({
           </p>
         ) : !canResolve ? (
           <p className={styles.hint} data-testid="staff-read-only">
-            Read-only — a manager resolves disputes.
+            Read-only. A manager resolves disputes.
           </p>
         ) : (
           <div className={styles.form}>
             <textarea
-              className={styles.textarea}
+              className="field"
               value={resolution}
               onChange={(e) => setResolution(e.target.value)}
               placeholder="Resolution notes (required)"
@@ -113,7 +136,7 @@ export function DisputeResolver({
               aria-label="Resolution"
             />
             <input
-              className={styles.amount}
+              className="field mono"
               value={outcome}
               onChange={(e) => setOutcome(e.target.value)}
               placeholder="Outcome amount (USD)"
@@ -134,6 +157,7 @@ export function DisputeResolver({
             </label>
             <button
               type="button"
+              className={`btn ${escalate ? "" : "btn-primary"}`}
               onClick={submit}
               disabled={pending || resolution.trim() === "" || !validOutcome}
               data-testid="resolve-button"
@@ -141,14 +165,14 @@ export function DisputeResolver({
               {pending ? "Resolving…" : escalate ? "Resolve + escalate" : "Resolve + resume"}
             </button>
             {error && (
-              <div className={styles.error} role="alert" data-testid="resolve-error">
+              <div className="error-box" role="alert" data-testid="resolve-error">
                 {error}
               </div>
             )}
           </div>
         )}
 
-        <p className={styles.hint} style={{ marginTop: 12 }}>
+        <p className={styles.hint} style={{ marginTop: 14 }}>
           <Link href={`/cases/${detail.case_id}`}>Open case</Link>
         </p>
       </section>

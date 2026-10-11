@@ -7,7 +7,7 @@ const appearance = {
   variables: {
     colorBackground: "#000",
     colorText: "#fff",
-    colorTextSecondary: "#a4a4a4",
+    colorTextSecondary: "#a3a3a3",
     colorPrimary: "#fff",
     colorInputBackground: "#111",
     colorInputText: "#fff",
@@ -35,7 +35,7 @@ export default function SettingsPage() {
           <p>Account, security, and two-factor authentication.</p>
         </div>
       </header>
-      <div style={{ marginTop: 28 }}>
+      <div>
         <UserProfile path="/settings" routing="path" appearance={appearance} />
       </div>
     </main>

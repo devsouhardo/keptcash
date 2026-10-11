@@ -3,7 +3,6 @@ import Link from "next/link";
 import { serverApiFetch } from "@/lib/api-server";
 import { formatCents } from "@/lib/money";
 import { formatAt } from "../audit/format";
-import invoiceStyles from "../invoices/invoices.module.css";
 import { DisputeResolver } from "./DisputeResolver";
 import styles from "./disputes.module.css";
 import type { DisputeDetail, DisputesResponse } from "./types";
@@ -59,49 +58,53 @@ export default async function DisputesPage({
   return (
     <main className="workspace">
       <header className="workspace-header">
-        <div>
-          <h1>Disputes</h1>
-          <p>{queue.length === 1 ? "1 open dispute" : `${queue.length} open disputes`}. Prepared context, side by side.</p>
-        </div>
+        <h1>Disputes</h1>
+        {queue.length > 0 && (
+          <span className="mono" style={{ color: "var(--st-DISPUTED)" }}>
+            {queue.length === 1 ? "1 open dispute" : `${queue.length} open disputes`}
+          </span>
+        )}
       </header>
 
       {loadError ? (
-        <p data-testid="disputes-error">Unable to load the disputes queue. Try again shortly.</p>
+        <p className="empty" data-testid="disputes-error">
+          Unable to load the disputes queue. Try again shortly.
+        </p>
       ) : queue.length === 0 ? (
-        <div className={invoiceStyles.empty} data-testid="disputes-empty">
+        <div className="empty" data-testid="disputes-empty">
           <p>No open disputes right now.</p>
         </div>
       ) : (
-        <>
-          <div className={styles.table} data-testid="disputes-table" role="table" aria-label="Open disputes">
-            <div className={invoiceStyles.headerRow} role="row">
-              {["Customer", "Invoice", "Balance", "Claimed reason", "Flagged"].map((label) => (
-                <span key={label} className={invoiceStyles.headerCell} role="columnheader">
-                  {label}
-                </span>
-              ))}
-            </div>
+        <div className={styles.layout}>
+          <div className={styles.queue} data-testid="disputes-table" role="table" aria-label="Open disputes">
             {queue.map((item) => (
               <Link
                 key={item.id}
                 href={`/disputes?dispute=${item.id}`}
-                className={`${invoiceStyles.row} ${item.id === selectedId ? styles.rowSelected : ""}`}
+                scroll={false}
+                className={styles.qrow}
                 role="row"
+                data-row
                 aria-current={item.id === selectedId ? "true" : undefined}
                 data-testid={`dispute-row-${item.id}`}
               >
-                <span className={`${invoiceStyles.cell} ${styles.cell}`} role="cell">{item.customer.name}</span>
-                <span className={`${invoiceStyles.cell} ${styles.cell}`} role="cell">{item.invoice.number}</span>
-                <span className={`${invoiceStyles.cell} ${styles.cell}`} role="cell">{formatCents(item.invoice.balance_cents)}</span>
-                <span className={`${invoiceStyles.cell} ${styles.cell} ${styles.truncate}`} role="cell">{item.reason_claimed}</span>
-                <span className={`${invoiceStyles.cell} ${styles.cell}`} role="cell">{formatAt(item.flagged_at)}</span>
+                <span role="cell" className={styles.qcust}>
+                  {item.customer.name}
+                </span>
+                <span role="cell" className="mono">
+                  {formatCents(item.invoice.balance_cents)}
+                </span>
+                <span role="cell" className={styles.qreason}>
+                  {item.reason_claimed}
+                </span>
+                <span role="cell" className={`mono ${styles.qmeta}`}>
+                  {item.invoice.number} · {formatAt(item.flagged_at).slice(0, 10)}
+                </span>
               </Link>
             ))}
           </div>
-          {detail && (
-            <DisputeResolver key={detail.id} detail={detail} canResolve={canResolve} nextHref={nextHref} />
-          )}
-        </>
+          {detail && <DisputeResolver key={detail.id} detail={detail} canResolve={canResolve} nextHref={nextHref} />}
+        </div>
       )}
     </main>
   );

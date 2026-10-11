@@ -3,7 +3,6 @@ import Link from "next/link";
 import { serverApiFetch } from "@/lib/api-server";
 import { formatCents } from "@/lib/money";
 import { formatDate } from "../invoices/format";
-import invoiceStyles from "../invoices/invoices.module.css";
 import styles from "./payments.module.css";
 import { UnmatchedQueue, type UnmatchedPayment } from "./UnmatchedQueue";
 
@@ -34,42 +33,51 @@ export default async function PaymentsPage() {
   return (
     <main className="workspace">
       <header className="workspace-header">
-        <div>
-          <h1>Payments</h1>
-          <p>
-            {unmatched.length === 1 ? "1 payment" : `${unmatched.length} payments`} waiting for a match. Pick the
-            invoice each one settles.
-          </p>
-        </div>
+        <h1>Payments</h1>
+        {!loadError && (
+          <span className="mono" style={{ color: unmatched.length > 0 ? "var(--money)" : "var(--fg-3)" }}>
+            {unmatched.length === 1 ? "1 payment" : `${unmatched.length} payments`} waiting for a match
+          </span>
+        )}
       </header>
 
       {loadError ? (
-        <p data-testid="payments-error">Unable to load payments. Try again shortly.</p>
+        <p className="empty" data-testid="payments-error">
+          Unable to load payments. Try again shortly.
+        </p>
       ) : (
         <>
           <UnmatchedQueue items={unmatched} />
 
           <h2 className={styles.sectionTitle}>Matched</h2>
           {matched.length === 0 ? (
-            <p className={styles.hint} data-testid="matched-empty">No payments matched yet.</p>
+            <p className="dim" data-testid="matched-empty">
+              No payments matched yet.
+            </p>
           ) : (
-            <div className={styles.history} data-testid="matched-table" role="table" aria-label="Matched payments">
-              <div className={invoiceStyles.headerRow} role="row">
+            <div className={`table ${styles.history}`} data-testid="matched-table" role="table" aria-label="Matched payments">
+              <div className="thead" role="row">
                 {["Received", "Customer", "Amount", "Invoice", "Matched by"].map((label) => (
-                  <span key={label} className={invoiceStyles.headerCell} role="columnheader">
+                  <span key={label} role="columnheader" className={label === "Amount" ? "r" : undefined}>
                     {label}
                   </span>
                 ))}
               </div>
               {matched.map((p) => (
-                <div key={p.id} className={invoiceStyles.row} role="row" data-testid={`matched-row-${p.id}`}>
-                  <span className={invoiceStyles.cell} role="cell">{formatDate(p.received_date)}</span>
-                  <span className={invoiceStyles.cell} role="cell">{p.customer_name ?? <span className={styles.hint}>Unknown customer</span>}</span>
-                  <span className={invoiceStyles.cell} role="cell">{formatCents(p.amount_cents)}</span>
-                  <span className={invoiceStyles.cell} role="cell">
+                <div key={p.id} className="trow" role="row" data-testid={`matched-row-${p.id}`}>
+                  <span role="cell" className="mono dim">
+                    {formatDate(p.received_date)}
+                  </span>
+                  <span role="cell">{p.customer_name ?? <span className="faint">Unknown customer</span>}</span>
+                  <span role="cell" className="mono r money">
+                    {formatCents(p.amount_cents)}
+                  </span>
+                  <span role="cell" className="mono">
                     <Link href={`/invoices/${p.invoice.id}`}>{p.invoice.number}</Link>
                   </span>
-                  <span className={`${invoiceStyles.cell} ${styles.hint}`} role="cell">{p.matched_by}</span>
+                  <span role="cell" className={p.matched_by === "human" ? styles.human : "faint"}>
+                    {p.matched_by}
+                  </span>
                 </div>
               ))}
             </div>

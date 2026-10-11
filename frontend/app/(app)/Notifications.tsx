@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useApi } from "@/lib/api-client";
+import styles from "./Notifications.module.css";
 
 type NotificationItem = {
   id: string;
@@ -14,47 +15,6 @@ type NotificationItem = {
 type NotificationsResponse = {
   items: NotificationItem[];
   next_cursor: string | null;
-};
-
-const buttonStyle: CSSProperties = {
-  display: "inline-flex",
-  position: "relative",
-  alignItems: "center",
-  justifyContent: "center",
-  width: 40,
-  height: 40,
-  border: "1px solid #242424",
-  borderRadius: 6,
-  background: "#000",
-  color: "#fff",
-  cursor: "pointer",
-};
-
-const panelStyle: CSSProperties = {
-  position: "absolute",
-  top: "calc(100% + 10px)",
-  right: 0,
-  zIndex: 20,
-  width: "min(420px, calc(100vw - 36px))",
-  maxHeight: "min(560px, calc(100vh - 100px))",
-  overflowY: "auto",
-  border: "1px solid #303030",
-  borderRadius: 8,
-  background: "#0b0b0b",
-  boxShadow: "0 14px 36px rgb(0 0 0 / 55%)",
-};
-
-const itemStyle: CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  gap: 8,
-  width: "100%",
-  border: 0,
-  borderBottom: "1px solid #242424",
-  background: "transparent",
-  color: "#fff",
-  padding: 16,
-  textAlign: "left",
 };
 
 function readableKind(kind: string): string {
@@ -153,74 +113,58 @@ export function Notifications() {
   );
 
   return (
-    <div style={{ position: "relative" }}>
+    <div className={styles.root}>
       <button
         type="button"
-        style={buttonStyle}
+        className={styles.bell}
         aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`}
         aria-expanded={open}
         data-testid="notifications-bell"
         onClick={() => setOpen((current) => !current)}
       >
-        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
           <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
           <path d="M10 21h4" />
         </svg>
         <span
+          className={styles.badge}
           data-testid="notifications-unread-count"
           aria-label={`${unreadCount} unread notifications`}
-          style={{
-            position: "absolute",
-            top: -5,
-            right: -5,
-            minWidth: 19,
-            height: 19,
-            border: "2px solid #000",
-            borderRadius: 999,
-            background: "#ef4444",
-            color: "#fff",
-            padding: "0 4px",
-            fontSize: 11,
-            fontWeight: 700,
-            lineHeight: "15px",
-            textAlign: "center",
-            visibility: unreadCount > 0 ? "visible" : "hidden",
-          }}
+          style={{ visibility: unreadCount > 0 ? "visible" : "hidden" }}
         >
           {unreadCount}
         </span>
       </button>
 
       {open && (
-        <section data-testid="notifications-panel" role="dialog" aria-label="Notifications" style={panelStyle}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 16px 12px" }}>
-            <h2 style={{ margin: 0, fontSize: 16 }}>Notifications</h2>
-            <span style={{ color: "#a4a4a4", fontSize: 12 }}>{unreadCount} unread</span>
+        <section className={styles.panel} data-testid="notifications-panel" role="dialog" aria-label="Notifications">
+          <div className={styles.head}>
+            <h2>Notifications</h2>
+            <span className="faint">{unreadCount} unread</span>
           </div>
-          {error && <p role="alert" style={{ margin: "0 16px 12px", color: "#fca5a5", fontSize: 13 }}>{error}</p>}
+          {error && (
+            <p role="alert" className={styles.error}>
+              {error}
+            </p>
+          )}
           {loading ? (
-            <p style={{ margin: "0 16px 16px", color: "#a4a4a4" }}>Loading notifications…</p>
+            <p className={styles.note}>Loading notifications…</p>
           ) : orderedNotifications.length === 0 ? (
-            <p data-testid="notifications-empty" style={{ margin: "0 16px 16px", color: "#a4a4a4" }}>
+            <p data-testid="notifications-empty" className={styles.note}>
               You&apos;re all caught up.
             </p>
           ) : (
-            <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+            <ul className={styles.list}>
               {orderedNotifications.map((notification) => {
                 const unread = notification.read_at === null;
                 return (
                   <li
                     key={notification.id}
+                    className={styles.item}
                     data-testid={`notification-${notification.id}`}
                     data-read={String(!unread)}
                     role="button"
                     tabIndex={0}
-                    style={{
-                      ...itemStyle,
-                      background: unread ? "#171717" : "transparent",
-                      opacity: unread ? 1 : 0.72,
-                      cursor: unread ? "pointer" : "default",
-                    }}
                     onClick={() => void markRead(notification.id)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" || event.key === " ") {
@@ -229,22 +173,22 @@ export function Notifications() {
                       }
                     }}
                   >
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                      <strong style={{ fontSize: 14, textTransform: "capitalize" }}>{readableKind(notification.kind)}</strong>
-                      <time dateTime={notification.created_at} style={{ color: "#a4a4a4", fontSize: 12, whiteSpace: "nowrap" }}>
+                    <div className={styles.itemHead}>
+                      <strong>{readableKind(notification.kind)}</strong>
+                      <time dateTime={notification.created_at} className="faint">
                         {readableDate(notification.created_at)}
                       </time>
                     </div>
-                    <span style={{ color: unread ? "#fff" : "#a4a4a4", fontSize: 13 }}>{readablePayload(notification.payload)}</span>
+                    <span className={styles.payload}>{readablePayload(notification.payload)}</span>
                     {unread && (
                       <button
                         type="button"
+                        className={styles.markRead}
                         disabled={markingId === notification.id}
                         onClick={(event) => {
                           event.stopPropagation();
                           void markRead(notification.id);
                         }}
-                        style={{ alignSelf: "flex-start", border: 0, background: "transparent", color: "#93c5fd", cursor: "pointer", padding: 0, fontSize: 12 }}
                       >
                         {markingId === notification.id ? "Marking read…" : "Mark read"}
                       </button>

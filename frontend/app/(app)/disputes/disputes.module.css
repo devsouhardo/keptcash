@@ -1,138 +1,164 @@
-.table {
+.layout {
   display: grid;
-  grid-template-columns: minmax(140px, 1fr) minmax(100px, 1fr) minmax(100px, 1fr) minmax(220px, 2fr) minmax(160px, 1fr);
-  margin-top: 28px;
-  border: 1px solid #242424;
+  grid-template-columns: 300px minmax(0, 1fr);
+  align-items: start;
+  gap: 28px;
 }
 
-.rowSelected .cell {
-  background: #111;
+.queue {
+  display: grid;
+  border-top: 1px solid var(--line);
 }
 
-.cell {
-  font-variant-numeric: tabular-nums;
+.qrow {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 10px;
+  border-bottom: 1px solid #121212;
+  padding: 11px 12px 11px 14px;
+  text-decoration: none;
+  transition: background 0.12s;
 }
 
-.truncate {
+.qrow:hover,
+.qrow:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.qrow[aria-current="true"] {
+  background: rgb(251 146 60 / 8%);
+}
+
+.qrow[aria-current="true"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  background: var(--st-DISPUTED);
+}
+
+.qcust {
   overflow: hidden;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.qreason {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  color: var(--st-DISPUTED);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qmeta {
+  grid-column: 1 / -1;
+  color: var(--fg-3);
+  font-size: 11.5px;
+}
+
 .detail {
   display: grid;
-  gap: 18px;
-  grid-template-columns: 1fr 1fr;
-  margin-top: 18px;
+  gap: 28px;
+  min-width: 0;
 }
 
-@media (max-width: 800px) {
-  .detail {
-    grid-template-columns: 1fr;
-  }
+.sbs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 
-.box {
-  border: 1px solid #242424;
-  padding: 12px;
+.sbs > div {
+  padding: 16px 20px;
 }
 
-.box h2 {
-  margin: 0 0 8px;
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #a4a4a4;
+.sbs > div:first-child {
+  border-right: 1px solid var(--line);
+  padding-left: 0;
+}
+
+.sbs h2,
+.resolve h2 {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg-3);
+}
+
+.claimed p {
+  margin: 0;
+  border-left: 2px solid var(--st-DISPUTED);
+  padding-left: 12px;
+  font-size: 15px;
+  line-height: 1.55;
 }
 
 .facts {
-  width: 100%;
-  border-collapse: collapse;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 18px;
+  margin: 0;
   font-size: 13px;
-  font-variant-numeric: tabular-nums;
 }
 
-.facts td {
-  padding: 6px 0;
-  border-bottom: 1px solid #161616;
-  vertical-align: top;
+.facts dt {
+  color: var(--fg-3);
 }
 
-.facts td:first-child {
-  color: #a4a4a4;
-  width: 40%;
-  padding-right: 10px;
-}
-
-.facts tr:last-child td {
-  border-bottom: none;
+.facts dd {
+  margin: 0;
 }
 
 .hint {
-  color: #a4a4a4;
+  margin: 10px 0 0;
+  color: var(--fg-2);
   font-size: 13px;
-  margin: 6px 0 0;
+}
+
+.resolve h2 {
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .form {
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: 10px;
+  max-width: 560px;
 }
 
-.textarea,
-.amount {
-  background: #000;
-  color: #fff;
-  border: 1px solid #242424;
-  font: inherit;
-}
-
-.textarea:focus,
-.amount:focus {
-  outline: none;
-  border-color: #fff;
-}
-
-.textarea {
-  min-height: 90px;
-  padding: 10px;
+.form textarea {
+  min-height: 96px;
   resize: vertical;
 }
 
-.amount {
-  padding: 8px 10px;
-  font-variant-numeric: tabular-nums;
+.form input[inputmode] {
+  max-width: 220px;
+}
+
+.form button {
+  justify-self: start;
 }
 
 .checkbox {
   display: flex;
   align-items: center;
   gap: 8px;
+  color: var(--fg-2);
   font-size: 13px;
-  color: #a4a4a4;
 }
 
-.form button {
-  align-self: flex-start;
-  background: #fff;
-  color: #000;
-  border: 1px solid #fff;
-  padding: 8px 16px;
-  font: inherit;
-  cursor: pointer;
-}
-
-.form button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.error {
-  margin-top: 4px;
-  border: 1px solid #fff;
-  padding: 8px 10px;
-  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
-  white-space: pre-wrap;
+@media (max-width: 1000px) {
+  .layout,
+  .sbs {
+    grid-template-columns: 1fr;
+  }
 }
